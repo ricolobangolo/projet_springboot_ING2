@@ -1,0 +1,40 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: monitor-service
+  threads:
+    virtual:
+      enabled: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: monitor-service
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+
+app:
+  monitor:
+    max-events-per-philosopher: 2000
+    max-global-events: 20000
+    max-tracked-event-ids: 50000
+    # Au-dela de ce seuil d'attente, un philosophe est signale comme victime de famine.
+    starvation-threshold-ms: 5000
+    heartbeat-ms: 15000
+    # false : le moniteur ne depend que du transport HTTP (par defaut).
+    kafka-enabled: ${MONITOR_KAFKA_ENABLED:false}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
+
+logging:
+  level:
+    com.ing2.dining: INFO
