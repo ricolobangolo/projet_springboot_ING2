@@ -1,0 +1,367 @@
+# Cinq philosophes en mode TOKEN.
+# Chaque pod possede son identifiant et la liste des autres philosophes.
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: philosopher-1
+  namespace: dining
+  labels:
+    app: philosopher-1
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: philosopher-1
+  template:
+    metadata:
+      labels:
+        app: philosopher-1
+    spec:
+      containers:
+        - name: philosopher
+          image: dining/philosopher-service:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8090
+          envFrom:
+            - configMapRef:
+                name: dining-config
+          env:
+            - name: PHILOSOPHER_ID
+              value: P1
+            - name: PHILOSOPHER_MODE
+              value: TOKEN
+            - name: FORK_COUNT
+              value: "5"
+            - name: APP_PHILOSOPHER_PEERS_P2
+              value: http://philosopher-2:8090
+            - name: APP_PHILOSOPHER_PEERS_P3
+              value: http://philosopher-3:8090
+            - name: APP_PHILOSOPHER_PEERS_P4
+              value: http://philosopher-4:8090
+            - name: APP_PHILOSOPHER_PEERS_P5
+              value: http://philosopher-5:8090
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8090
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8090
+            initialDelaySeconds: 45
+            periodSeconds: 20
+          resources:
+            requests:
+              memory: 192Mi
+              cpu: 100m
+            limits:
+              memory: 512Mi
+              cpu: 500m
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: philosopher-1
+  namespace: dining
+spec:
+  selector:
+    app: philosopher-1
+  ports:
+    - port: 8090
+      targetPort: 8090
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: philosopher-2
+  namespace: dining
+  labels:
+    app: philosopher-2
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: philosopher-2
+  template:
+    metadata:
+      labels:
+        app: philosopher-2
+    spec:
+      containers:
+        - name: philosopher
+          image: dining/philosopher-service:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8090
+          envFrom:
+            - configMapRef:
+                name: dining-config
+          env:
+            - name: PHILOSOPHER_ID
+              value: P2
+            - name: PHILOSOPHER_MODE
+              value: TOKEN
+            - name: FORK_COUNT
+              value: "5"
+            - name: APP_PHILOSOPHER_PEERS_P1
+              value: http://philosopher-1:8090
+            - name: APP_PHILOSOPHER_PEERS_P3
+              value: http://philosopher-3:8090
+            - name: APP_PHILOSOPHER_PEERS_P4
+              value: http://philosopher-4:8090
+            - name: APP_PHILOSOPHER_PEERS_P5
+              value: http://philosopher-5:8090
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8090
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8090
+            initialDelaySeconds: 45
+            periodSeconds: 20
+          resources:
+            requests:
+              memory: 192Mi
+              cpu: 100m
+            limits:
+              memory: 512Mi
+              cpu: 500m
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: philosopher-2
+  namespace: dining
+spec:
+  selector:
+    app: philosopher-2
+  ports:
+    - port: 8090
+      targetPort: 8090
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: philosopher-3
+  namespace: dining
+  labels:
+    app: philosopher-3
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: philosopher-3
+  template:
+    metadata:
+      labels:
+        app: philosopher-3
+    spec:
+      containers:
+        - name: philosopher
+          image: dining/philosopher-service:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8090
+          envFrom:
+            - configMapRef:
+                name: dining-config
+          env:
+            - name: PHILOSOPHER_ID
+              value: P3
+            - name: PHILOSOPHER_MODE
+              value: TOKEN
+            - name: FORK_COUNT
+              value: "5"
+            - name: APP_PHILOSOPHER_PEERS_P1
+              value: http://philosopher-1:8090
+            - name: APP_PHILOSOPHER_PEERS_P2
+              value: http://philosopher-2:8090
+            - name: APP_PHILOSOPHER_PEERS_P4
+              value: http://philosopher-4:8090
+            - name: APP_PHILOSOPHER_PEERS_P5
+              value: http://philosopher-5:8090
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8090
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8090
+            initialDelaySeconds: 45
+            periodSeconds: 20
+          resources:
+            requests:
+              memory: 192Mi
+              cpu: 100m
+            limits:
+              memory: 512Mi
+              cpu: 500m
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: philosopher-3
+  namespace: dining
+spec:
+  selector:
+    app: philosopher-3
+  ports:
+    - port: 8090
+      targetPort: 8090
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: philosopher-4
+  namespace: dining
+  labels:
+    app: philosopher-4
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: philosopher-4
+  template:
+    metadata:
+      labels:
+        app: philosopher-4
+    spec:
+      containers:
+        - name: philosopher
+          image: dining/philosopher-service:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8090
+          envFrom:
+            - configMapRef:
+                name: dining-config
+          env:
+            - name: PHILOSOPHER_ID
+              value: P4
+            - name: PHILOSOPHER_MODE
+              value: TOKEN
+            - name: FORK_COUNT
+              value: "5"
+            - name: APP_PHILOSOPHER_PEERS_P1
+              value: http://philosopher-1:8090
+            - name: APP_PHILOSOPHER_PEERS_P2
+              value: http://philosopher-2:8090
+            - name: APP_PHILOSOPHER_PEERS_P3
+              value: http://philosopher-3:8090
+            - name: APP_PHILOSOPHER_PEERS_P5
+              value: http://philosopher-5:8090
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8090
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8090
+            initialDelaySeconds: 45
+            periodSeconds: 20
+          resources:
+            requests:
+              memory: 192Mi
+              cpu: 100m
+            limits:
+              memory: 512Mi
+              cpu: 500m
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: philosopher-4
+  namespace: dining
+spec:
+  selector:
+    app: philosopher-4
+  ports:
+    - port: 8090
+      targetPort: 8090
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: philosopher-5
+  namespace: dining
+  labels:
+    app: philosopher-5
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: philosopher-5
+  template:
+    metadata:
+      labels:
+        app: philosopher-5
+    spec:
+      containers:
+        - name: philosopher
+          image: dining/philosopher-service:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8090
+          envFrom:
+            - configMapRef:
+                name: dining-config
+          env:
+            - name: PHILOSOPHER_ID
+              value: P5
+            - name: PHILOSOPHER_MODE
+              value: TOKEN
+            - name: FORK_COUNT
+              value: "5"
+            - name: APP_PHILOSOPHER_PEERS_P1
+              value: http://philosopher-1:8090
+            - name: APP_PHILOSOPHER_PEERS_P2
+              value: http://philosopher-2:8090
+            - name: APP_PHILOSOPHER_PEERS_P3
+              value: http://philosopher-3:8090
+            - name: APP_PHILOSOPHER_PEERS_P4
+              value: http://philosopher-4:8090
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8090
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8090
+            initialDelaySeconds: 45
+            periodSeconds: 20
+          resources:
+            requests:
+              memory: 192Mi
+              cpu: 100m
+            limits:
+              memory: 512Mi
+              cpu: 500m
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: philosopher-5
+  namespace: dining
+spec:
+  selector:
+    app: philosopher-5
+  ports:
+    - port: 8090
+      targetPort: 8090

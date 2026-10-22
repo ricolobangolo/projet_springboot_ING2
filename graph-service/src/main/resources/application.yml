@@ -1,0 +1,46 @@
+server:
+  port: 8084
+
+spring:
+  application:
+    name: graph-service
+  threads:
+    virtual:
+      enabled: true
+
+app:
+  graph:
+    # MASTER, WORKER ou BOTH
+    role: ${GRAPH_ROLE:BOTH}
+    worker-id: ${WORKER_ID:worker-1}
+    # http : communications REST entre microservices (deploiement)
+    # in-process : Workers simules dans la meme JVM (demonstration locale, tests)
+    transport: ${GRAPH_TRANSPORT:in-process}
+    strategy: ${GRAPH_STRATEGY:ROUND_ROBIN}
+    partitions: ${GRAPH_PARTITIONS:4}
+    worker-timeout-ms: 2000
+    max-attempts: 3
+    retry-backoff-ms: 100
+    circuit-breaker-failure-rate: 50
+    circuit-breaker-sliding-window: 10
+    circuit-breaker-open-ms: 5000
+    workers:
+      - id: worker-1
+        url: ${WORKER_1_URL:http://localhost:8084}
+      - id: worker-2
+        url: ${WORKER_2_URL:http://localhost:8085}
+      - id: worker-3
+        url: ${WORKER_3_URL:http://localhost:8086}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
+
+logging:
+  level:
+    com.ing2.dining: INFO

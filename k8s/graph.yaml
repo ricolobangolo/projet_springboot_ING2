@@ -1,0 +1,133 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: graph-workers
+  namespace: dining
+spec:
+  clusterIP: None
+  selector:
+    app: graph-worker
+  ports:
+    - port: 8084
+      targetPort: 8084
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: graph-worker
+  namespace: dining
+  labels:
+    app: graph-worker
+spec:
+  serviceName: graph-workers
+  replicas: 3
+  selector:
+    matchLabels:
+      app: graph-worker
+  template:
+    metadata:
+      labels:
+        app: graph-worker
+    spec:
+      containers:
+        - name: graph-worker
+          image: dining/graph-service:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8084
+          env:
+            - name: GRAPH_ROLE
+              value: WORKER
+            - name: GRAPH_TRANSPORT
+              value: http
+            - name: WORKER_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8084
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8084
+            initialDelaySeconds: 45
+            periodSeconds: 20
+          resources:
+            requests:
+              memory: 256Mi
+              cpu: 100m
+            limits:
+              memory: 768Mi
+              cpu: "1"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: graph-master
+  namespace: dining
+  labels:
+    app: graph-master
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: graph-master
+  template:
+    metadata:
+      labels:
+        app: graph-master
+    spec:
+      containers:
+        - name: graph-master
+          image: dining/graph-service:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8084
+          env:
+            - name: GRAPH_ROLE
+              value: MASTER
+            - name: GRAPH_TRANSPORT
+              value: http
+            - name: GRAPH_PARTITIONS
+              value: "3"
+            - name: WORKER_1_URL
+              value: http://graph-worker-0.graph-workers:8084
+            - name: WORKER_2_URL
+              value: http://graph-worker-1.graph-workers:8084
+            - name: WORKER_3_URL
+              value: http://graph-worker-2.graph-workers:8084
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8084
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8084
+            initialDelaySeconds: 45
+            periodSeconds: 20
+          resources:
+            requests:
+              memory: 256Mi
+              cpu: 100m
+            limits:
+              memory: 768Mi
+              cpu: "1"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: graph-master
+  namespace: dining
+spec:
+  selector:
+    app: graph-master
+  ports:
+    - port: 8084
+      targetPort: 8084

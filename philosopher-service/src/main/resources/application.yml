@@ -1,0 +1,55 @@
+server:
+  port: ${SERVER_PORT:8090}
+
+spring:
+  application:
+    name: philosopher-service
+  threads:
+    virtual:
+      enabled: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+
+app:
+  philosopher:
+    id: ${PHILOSOPHER_ID:P1}
+    # NAIVE | SUPERVISED | TOKEN | ZOOKEEPER
+    mode: ${PHILOSOPHER_MODE:NAIVE}
+    fork-count: ${FORK_COUNT:5}
+    # Vide = fourchettes Fi et F(i+1). Exemple pour le protocole a jetons :
+    # forks: [1, 2]
+    forks: []
+    monitor-url: ${MONITOR_URL:http://localhost:8081}
+    supervisor-url: ${SUPERVISOR_URL:http://localhost:8082}
+    coordination-url: ${COORDINATION_URL:http://localhost:8083}
+    # Autres philosophes : identifiant -> URL de base (mode TOKEN).
+    # En docker-compose : P2 -> http://philosopher-2:8090, etc.
+    peers: {}
+    think-min-ms: ${THINK_MIN_MS:400}
+    think-max-ms: ${THINK_MAX_MS:1200}
+    eat-min-ms: ${EAT_MIN_MS:400}
+    eat-max-ms: ${EAT_MAX_MS:1200}
+    retry-delay-ms: ${RETRY_DELAY_MS:300}
+    token-timeout-ms: ${TOKEN_TIMEOUT_MS:2500}
+    token-max-attempts: ${TOKEN_MAX_ATTEMPTS:4}
+    loop-delay-ms: ${LOOP_DELAY_MS:100}
+    http-connect-timeout-ms: ${HTTP_CONNECT_TIMEOUT_MS:1000}
+    http-read-timeout-ms: ${HTTP_READ_TIMEOUT_MS:3000}
+    auto-start: ${AUTO_START:true}
+    kafka-enabled: ${KAFKA_ENABLED:false}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,loggers
+  endpoint:
+    health:
+      show-details: always
+
+logging:
+  level:
+    com.ing2.dining: INFO

@@ -1,0 +1,38 @@
+# Maven
+target/
+**/target/
+*.class
+*.jar
+!**/src/**/*.jar
+
+# Logs et rapports locaux
+*.log
+mvn-*.log
+surefire-reports/
+failsafe-reports/
+dump*.hprof
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+*.swp
+
+# Systeme
+.DS_Store
+Thumbs.db
+
+# Secrets et environnement local
+.env
+.env.*
+!.env.example
+
+# Rapports generes
+docs/rapport-technique.pdf
+rapport/*.aux
+rapport/*.log
+rapport/*.out
+rapport/*.toc

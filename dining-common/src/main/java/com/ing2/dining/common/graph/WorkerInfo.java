@@ -5,8 +5,8 @@ package com.ing2.dining.common.graph;
  *
  * @param workerId identifiant du Worker
  * @param url      URL de base du Worker
- * @param status   etat logique (UP, DOWN, DEGRADED)
- * @param lastSeenMs age du dernier contact en millisecondes
+ * @param status   etat logique (UP ou DOWN)
+ * @param lastSeenMs duree du ping de disponibilite en millisecondes
  */
 public record WorkerInfo(String workerId, String url, String status, long lastSeenMs) {
 }

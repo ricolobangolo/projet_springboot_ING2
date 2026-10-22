@@ -1,0 +1,35 @@
+server:
+  port: 8083
+
+spring:
+  application:
+    name: coordination-service
+  threads:
+    virtual:
+      enabled: true
+
+app:
+  coordination:
+    # local : verrous en memoire (tests, demonstration sans infrastructure)
+    # zookeeper : verrous distribues Apache Curator (deploiement)
+    backend: ${COORDINATION_BACKEND:local}
+    connect-string: ${ZOOKEEPER_CONNECT:localhost:2181}
+    namespace: dining-philosophers
+    base-sleep-ms: 1000
+    max-retries: 3
+    default-lease-ms: 30000
+    reaper-delay-ms: 1000
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
+
+logging:
+  level:
+    com.ing2.dining: INFO
+    org.apache.curator: WARN

@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dining-config
+  namespace: dining
+data:
+  MONITOR_URL: http://monitor:8081
+  SUPERVISOR_URL: http://supervisor:8082
+  COORDINATION_URL: http://coordination:8083
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  KAFKA_ENABLED: "true"
+  MONITOR_KAFKA_ENABLED: "true"
+  GRAPH_TRANSPORT: http
+  GRAPH_PARTITIONS: "3"

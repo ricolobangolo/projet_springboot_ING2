@@ -1,0 +1,229 @@
+name: dining-philosophers
+
+# Orchestration locale complete :
+#   docker compose up --build
+#
+# - ZooKeeper : coordination distribuee (mode ZOOKEEPER)
+# - Kafka     : transport asynchrone des evenements vers le moniteur
+# - 5 philosophes en mode TOKEN (protocole distribue a jetons)
+# - moniteur, superviseur, coordination, Master et 3 Workers de graphe
+
+x-philosopher-common: &philosopher-common
+  build:
+    context: .
+    args:
+      MODULE: philosopher-service
+  image: dining/philosopher-service:1.0.0
+  depends_on:
+    - monitor
+    - supervisor
+    - coordination
+    - kafka
+  networks:
+    - dining
+
+x-philosopher-environment: &philosopher-environment
+  PHILOSOPHER_MODE: TOKEN
+  FORK_COUNT: 5
+  MONITOR_URL: http://monitor:8081
+  SUPERVISOR_URL: http://supervisor:8082
+  COORDINATION_URL: http://coordination:8083
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  KAFKA_ENABLED: "true"
+  THINK_MIN_MS: 300
+  THINK_MAX_MS: 800
+  EAT_MIN_MS: 300
+  EAT_MAX_MS: 800
+
+services:
+
+  zookeeper:
+    image: zookeeper:3.9.3
+    environment:
+      ZOO_4LW_COMMANDS_WHITELIST: srvr,ruok
+    ports:
+      - "2181:2181"
+    networks:
+      - dining
+
+  kafka:
+    image: apache/kafka:3.9.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    ports:
+      - "9092:9092"
+    networks:
+      - dining
+
+  monitor:
+    build:
+      context: .
+      args:
+        MODULE: monitor-service
+    image: dining/monitor-service:1.0.0
+    ports:
+      - "8081:8081"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      MONITOR_KAFKA_ENABLED: "true"
+    depends_on:
+      - kafka
+    networks:
+      - dining
+
+  supervisor:
+    build:
+      context: .
+      args:
+        MODULE: supervisor-service
+    image: dining/supervisor-service:1.0.0
+    ports:
+      - "8082:8082"
+    environment:
+      APP_SUPERVISOR_LOCKED: "true"
+    networks:
+      - dining
+
+  coordination:
+    build:
+      context: .
+      args:
+        MODULE: coordination-service
+    image: dining/coordination-service:1.0.0
+    ports:
+      - "8083:8083"
+    environment:
+      COORDINATION_BACKEND: zookeeper
+      ZOOKEEPER_CONNECT: zookeeper:2181
+    depends_on:
+      - zookeeper
+    networks:
+      - dining
+
+  philosopher-1:
+    <<: *philosopher-common
+    environment:
+      <<: *philosopher-environment
+      PHILOSOPHER_ID: P1
+      APP_PHILOSOPHER_PEERS_P2: http://philosopher-2:8090
+      APP_PHILOSOPHER_PEERS_P3: http://philosopher-3:8090
+      APP_PHILOSOPHER_PEERS_P4: http://philosopher-4:8090
+      APP_PHILOSOPHER_PEERS_P5: http://philosopher-5:8090
+    ports:
+      - "8090:8090"
+
+  philosopher-2:
+    <<: *philosopher-common
+    environment:
+      <<: *philosopher-environment
+      PHILOSOPHER_ID: P2
+      APP_PHILOSOPHER_PEERS_P1: http://philosopher-1:8090
+      APP_PHILOSOPHER_PEERS_P3: http://philosopher-3:8090
+      APP_PHILOSOPHER_PEERS_P4: http://philosopher-4:8090
+      APP_PHILOSOPHER_PEERS_P5: http://philosopher-5:8090
+
+  philosopher-3:
+    <<: *philosopher-common
+    environment:
+      <<: *philosopher-environment
+      PHILOSOPHER_ID: P3
+      APP_PHILOSOPHER_PEERS_P1: http://philosopher-1:8090
+      APP_PHILOSOPHER_PEERS_P2: http://philosopher-2:8090
+      APP_PHILOSOPHER_PEERS_P4: http://philosopher-4:8090
+      APP_PHILOSOPHER_PEERS_P5: http://philosopher-5:8090
+
+  philosopher-4:
+    <<: *philosopher-common
+    environment:
+      <<: *philosopher-environment
+      PHILOSOPHER_ID: P4
+      APP_PHILOSOPHER_PEERS_P1: http://philosopher-1:8090
+      APP_PHILOSOPHER_PEERS_P2: http://philosopher-2:8090
+      APP_PHILOSOPHER_PEERS_P3: http://philosopher-3:8090
+      APP_PHILOSOPHER_PEERS_P5: http://philosopher-5:8090
+
+  philosopher-5:
+    <<: *philosopher-common
+    environment:
+      <<: *philosopher-environment
+      PHILOSOPHER_ID: P5
+      APP_PHILOSOPHER_PEERS_P1: http://philosopher-1:8090
+      APP_PHILOSOPHER_PEERS_P2: http://philosopher-2:8090
+      APP_PHILOSOPHER_PEERS_P3: http://philosopher-3:8090
+      APP_PHILOSOPHER_PEERS_P4: http://philosopher-4:8090
+
+  graph-worker-1:
+    build:
+      context: .
+      args:
+        MODULE: graph-service
+    image: dining/graph-service:1.0.0
+    environment:
+      GRAPH_ROLE: WORKER
+      WORKER_ID: worker-1
+      GRAPH_TRANSPORT: http
+    networks:
+      - dining
+
+  graph-worker-2:
+    build:
+      context: .
+      args:
+        MODULE: graph-service
+    image: dining/graph-service:1.0.0
+    environment:
+      GRAPH_ROLE: WORKER
+      WORKER_ID: worker-2
+      GRAPH_TRANSPORT: http
+    networks:
+      - dining
+
+  graph-worker-3:
+    build:
+      context: .
+      args:
+        MODULE: graph-service
+    image: dining/graph-service:1.0.0
+    environment:
+      GRAPH_ROLE: WORKER
+      WORKER_ID: worker-3
+      GRAPH_TRANSPORT: http
+    networks:
+      - dining
+
+  graph-master:
+    build:
+      context: .
+      args:
+        MODULE: graph-service
+    image: dining/graph-service:1.0.0
+    ports:
+      - "8084:8084"
+    environment:
+      GRAPH_ROLE: MASTER
+      GRAPH_TRANSPORT: http
+      GRAPH_PARTITIONS: 3
+      WORKER_1_URL: http://graph-worker-1:8084
+      WORKER_2_URL: http://graph-worker-2:8084
+      WORKER_3_URL: http://graph-worker-3:8084
+    depends_on:
+      - graph-worker-1
+      - graph-worker-2
+      - graph-worker-3
+    networks:
+      - dining
+
+networks:
+  dining:
+    driver: bridge

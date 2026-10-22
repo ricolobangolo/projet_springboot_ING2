@@ -1,0 +1,616 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{codebg}{RGB}{247,247,247}
+\definecolor{codecomment}{RGB}{80,110,80}
+\definecolor{codekeyword}{RGB}{40,70,140}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  commentstyle=\color{codecomment},
+  keywordstyle=\color{codekeyword}\bfseries,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  frame=single,
+  framesep=4pt,
+  rulecolor=\color{gray!40},
+  showstringspaces=false
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Dîner des philosophes en microservices}
+\fancyhead[R]{\small Rapport technique}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+
+\title{\textbf{Le dîner des philosophes en microservices}\\[0.4cm]
+\large Du comportement naïf à l'exclusion mutuelle distribuée,\\
+puis au calcul Master--Worker}
+\author{Projet pédagogique -- Master Informatique}
+\date{Octobre 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+\noindent
+Ce rapport présente un système de microservices Spring Boot implémentant le problème
+du dîner des philosophes, puis une architecture Master--Worker de calcul distribué sur
+un graphe. Trois familles de solutions sont comparées : la supervision centralisée
+(naïve puis verrouillée), un protocole pair à pair à jetons fondé sur une horloge de
+Lamport, et des verrous distribués Apache Curator/ZooKeeper. Le système est validé par
+116 tests, dont un test de concurrence qui a révélé puis permis de corriger une course
+critique dans le protocole. Il est conteneurisé, orchestré avec Kubernetes et intégré
+dans une chaîne CI/CD GitHub Actions.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+%=====================================================================
+\section{Introduction et objectifs}
+
+Le dîner des philosophes met en scène $N$ processus qui alternent réflexion et repas.
+Chaque philosophe a besoin de deux fourchettes ; il y a $N$ fourchettes et chaque
+philosophe en partage une avec un voisin. Une implémentation naïve peut produire une
+\textbf{violation d'exclusion mutuelle}, un \textbf{interblocage} ou une \textbf{famine}.
+
+Le projet transpose ce problème dans un système réel : plusieurs processus, des appels
+HTTP, des pannes, des délais et une observation asynchrone. Les objectifs sont les
+suivants :
+
+\begin{itemize}[leftmargin=1.2cm]
+  \item modéliser la boucle de vie et l'observer ;
+  \item montrer la faille d'un superviseur non protégé, puis la corriger par une section
+        critique verrouillée ;
+  \item concevoir un protocole distribué à jetons garantissant l'exclusion mutuelle,
+        évitant l'interblocage et respectant l'équité ;
+  \item comparer cette solution à ZooKeeper ;
+  \item tester les propriétés par des tests unitaires, d'intégration, de concurrence et
+        de résilience ;
+  \item étendre le système en Master--Worker pour le degré et l'accessibilité d'un graphe ;
+  \item fournir une chaîne DevOps complète.
+\end{itemize}
+
+\section{Architecture générale}
+
+\subsection{Modules}
+
+Le projet est un reactor Maven de six modules :
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Module & Rôle \\
+\midrule
+\texttt{dining-common} & contrats, domaine, horloge de Lamport, DTO \\
+\texttt{philosopher-service} & boucle de vie et quatre stratégies \\
+\texttt{monitor-service} & événements, reconstruction, conflits, SSE \\
+\texttt{supervisor-service} & registre de fourchettes, course, verrou \\
+\texttt{coordination-service} & verrous distribués (local / ZooKeeper) \\
+\texttt{graph-service} & Master--Worker : degré, accessibilité, benchmark \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\texttt{dining-common} ne dépend d'aucun service. Les cinq services sont déployables
+indépendamment et ne se connaissent que par des contrats et des URL configurées.
+
+\subsection{Topologie}
+
+\begin{lstlisting}
+                    +--------------+
+                    |   monitor    |<-- HTTP / Kafka
+                    +------^-------+
+                           |
+     +----------+----------+----------+----------+
+     |          |          |          |          |
+    P1         P2         P3         P4         P5
+     |          |          |          |          |
+     +----------+----------+----------+----------+
+              protocole a jetons (HTTP pair a pair)
+
+     supervisor      coordination -- ZooKeeper
+     graph-master -- graph-worker-1/2/3
+\end{lstlisting}
+
+Les URL sont fournies par configuration. Il n'y a pas de découverte de services : ce
+choix réduit les dépendances et rend le système lisible. En contrepartie, un changement
+de topologie impose de mettre à jour la configuration.
+
+\subsection{Choix de conception}
+
+\begin{itemize}[leftmargin=1.2cm]
+  \item \textbf{HTTP comme transport nominal} : lisible, observable et testable sans
+        infrastructure. Kafka est un canal optionnel.
+  \item \textbf{Backends interchangeables} pour la coordination : local pour les tests,
+        ZooKeeper en déploiement.
+  \item \textbf{Threads virtuels} : adaptés à des traitements majoritairement composés
+        d'attentes.
+  \item \textbf{Valeurs par défaut sans infrastructure} : le projet démarre sans Docker,
+        sans Kafka et sans ZooKeeper.
+\end{itemize}
+
+%=====================================================================
+\section{Philosophes, moniteur et horloge logique}
+
+\subsection{Boucle de vie}
+
+\texttt{PhilosopherAgent} exécute la boucle suivante dans un thread virtuel :
+
+\begin{center}
+\texttt{THINKING} $\rightarrow$ \texttt{HUNGRY} $\rightarrow$ (acquisition)
+$\rightarrow$ \texttt{EATING} $\rightarrow$ \texttt{DONE} $\rightarrow$ \texttt{THINKING}
+\end{center}
+
+Un refus d'acquisition produit \texttt{FORK\_DENIED}, puis une pause avant le cycle
+suivant. Chaque transition émet un \texttt{PhilosopherEvent} avec un identifiant unique,
+un horodatage Lamport, un horodatage physique et les fourchettes concernées.
+
+\subsection{Horloge de Lamport}
+
+L'horloge applique \texttt{tick()} avant émission et
+$\texttt{update}(remote) = \max(local, remote) + 1$ à la réception. Elle fournit un ordre
+causal, mais pas un ordre total : deux événements indépendants peuvent avoir le même
+horodatage. Le protocole à jetons ajoute donc l'identifiant du philosophe comme critère
+de départage.
+
+\subsection{Moniteur}
+
+Le moniteur reçoit les événements par HTTP et, si activé, par Kafka. Il déduplique par
+\texttt{eventId}, borne les historiques (2000 événements par philosophe, 20000 au total),
+reconstruit l'état courant et détecte les acquisitions conflictuelles. Il expose un
+tableau de bord et un flux SSE.
+
+La reconstruction est volontairement \emph{best effort} : l'ordre d'arrivée entre
+philosophes n'est pas garanti et un événement perdu n'est pas rejoué. Le moniteur est un
+observateur, pas une source de vérité.
+
+\subsection{Philosophes gâtés}
+
+En mode \texttt{NAIVE}, aucune ressource n'est partagée : tous les philosophes mangent
+simultanément. C'est le comportement attendu par la première partie du sujet, mais il
+viole l'exclusion mutuelle dès que les fourchettes sont considérées comme uniques.
+
+%=====================================================================
+\section{Supervision centralisée}
+
+\subsection{Version naïve}
+
+La méthode non verrouillée lit l'état des fourchettes, attend un délai éventuel, puis
+écrit l'état. Entre la lecture et l'écriture, plusieurs threads peuvent lire « libre » et
+se voir attribuer la même fourchette. La double attribution est détectée à l'écriture et
+enregistrée comme une violation.
+
+Le scénario de course lance \texttt{philosophes} $\times$ \texttt{rounds} demandes
+concurrentes. En mode non verrouillé, des violations apparaissent ; en mode verrouillé, le
+compteur reste à zéro.
+
+\subsection{Version verrouillée}
+
+\texttt{acquireLocked} exécute la même logique sous un \texttt{ReentrantLock(true)} :
+vérification et réservation atomiques, équité entre threads, acquisition tout ou rien.
+Un philosophe ne peut pas libérer la fourchette d'un autre.
+
+\subsection{Failles recensées}
+
+\begin{center}
+\begin{tabular}{@{}p{3.1cm}p{4.2cm}p{4.6cm}@{}}
+\toprule
+Faille & Cause & Parade \\
+\midrule
+Double attribution & check-then-act non atomique & verrou \\
+Attente circulaire & acquisition fourchette par fourchette & tout ou rien, ou jetons \\
+Famine & pas d'ordre d'attente & verrou équitable / ordre logique \\
+Panne du superviseur & point central & protocole distribué ou réplication \\
+Libération abusive & pas de contrôle de propriétaire & vérification du détenteur \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Remarque sur le protocole en deux étapes.}
+Le sujet décrit un philosophe qui consulte le superviseur, demande une première
+fourchette, puis recommence pour la seconde. L'API permet ces deux étapes
+(\texttt{GET /api/forks/\{id\}} puis \texttt{POST /api/forks/acquire}). Le mode
+\texttt{SUPERVISED} demande les deux fourchettes en un seul appel : ce choix évite
+l'attente circulaire et isole la faille de concurrence visée par la section 3.1.
+
+%=====================================================================
+\section{Protocole distribué à jetons}
+
+\subsection{Principe}
+
+Chaque philosophe $P_i$ possède la fourchette $F_i$ et son jeton. Pour manger, il diffuse
+une demande horodatée à tous ses pairs. Les pairs mémorisent la demande et transfèrent
+leur jeton s'il n'est pas utilisé, ou si la demande est plus ancienne que la leur. Aucun
+service central ne décide de l'attribution.
+
+\subsection{Ordre total et équité}
+
+Les demandes sont ordonnées par
+\[
+  (\texttt{lamportClock}, \texttt{requesterId}).
+\]
+Cet ordre est total et déterministe. Les demandes sont servies en FIFO logique. Une
+retransmission conserve le même identifiant et le même horodatage : la priorité ne se
+dégrade pas avec le temps.
+
+\subsection{Préemption et absence d'interblocage}
+
+Un philosophe qui détient un jeton mais n'a pas commencé à manger le cède à une demande
+plus ancienne. Le graphe d'attente est alors strictement ordonné par priorité croissante :
+un cycle est impossible.
+
+\subsection{Sûreté : un bug révélé par les tests}
+
+Lors du test de concurrence à cinq philosophes, une violation est apparue :
+\texttt{fourchette 2 détenue par P2 et par P1}.
+
+\paragraph{Cause.} \texttt{acquire} vérifiait les deux jetons, puis marquait
+\texttt{eating = true} après le retour de \texttt{awaitTokens}. Entre les deux, un thread
+HTTP pouvait exécuter \texttt{dispatch} et préempter le jeton possédé, car \texttt{eating}
+était encore faux. Les deux philosophes croyaient alors détenir la fourchette.
+
+\paragraph{Solution.} L'engagement \texttt{eating = true} a été déplacé \emph{dans}
+\texttt{awaitTokens}, sous \texttt{mealMonitor}, et \texttt{dispatch} prend sa décision
+sous le même moniteur. La vérification finale et l'engagement sont désormais atomiques.
+
+\subsection{Discipline de verrous}
+
+\begin{itemize}[leftmargin=1.2cm]
+  \item un verrou par fourchette (\texttt{forkLock}) pour l'unicité du jeton ;
+  \item \texttt{mealMonitor} pour la décision manger/céder ;
+  \item ordre constant \texttt{forkLock} $\rightarrow$ \texttt{mealMonitor} ;
+  \item aucun appel réseau sous verrou ; l'envoi est effectué après la libération.
+\end{itemize}
+
+\subsection{Pannes}
+
+Les demandes sont retransmises avec le même identifiant. Un timeout restitue les jetons
+déjà obtenus. Les transferts sont idempotents. En cas de transfert incertain, le jeton est
+\textbf{gelé} plutôt que dupliqué : c'est un compromis sûreté/disponibilité assumé.
+
+%=====================================================================
+\section{Comparaison avec ZooKeeper}
+
+Le service de coordination expose un contrat unique, avec deux backends :
+
+\begin{itemize}[leftmargin=1.2cm]
+  \item \texttt{local} : sémaphore équitable, baux et reaper ; aucun prérequis ;
+  \item \texttt{zookeeper} : \texttt{InterProcessSemaphoreMutex} Curator, baux
+        applicatifs.
+\end{itemize}
+
+Le choix d'un verrou \textbf{non réentrant} est important : dans un serveur HTTP,
+l'acquisition et la libération peuvent être traitées par des threads différents.
+\texttt{InterProcessMutex} mémorise le thread propriétaire et échouerait à la libération.
+Si la session ZooKeeper expire, Curator libère les nœuds éphémères ; le reaper applicatif
+est un complément.
+
+\begin{center}
+\begin{tabular}{@{}p{3.2cm}p{3.4cm}p{3.4cm}p{3.6cm}@{}}
+\toprule
+Critère & Superviseur & Jetons & ZooKeeper \\
+\midrule
+Décision & centralisée & distribuée & centralisée \\
+Point de défaillance unique & oui & non & oui \\
+Messages par repas & 2 & $N-1$ + transferts & 2 \\
+Équité & verrou équitable & ordre Lamport & ordre des nœuds \\
+Complexité applicative & faible & élevée & moyenne \\
+Infrastructure & aucune & aucune & ZooKeeper \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Aucune solution n'est universellement meilleure : le choix dépend du besoin de
+disponibilité, du nombre de participants et du coût d'exploitation.
+
+%=====================================================================
+\section{Tests et validation}
+
+\subsection{Stratégie}
+
+\begin{center}
+\begin{tabular}{@{}p{3.2cm}p{4.5cm}p{6cm}@{}}
+\toprule
+Niveau & Outils & Objectif \\
+\midrule
+Unitaire & JUnit 6 (API Jupiter, compatible JUnit 5), AssertJ, Mockito & logique isolée, cas limites \\
+Intégration & Spring Boot Test, MockMvc & contexte, API, SSE \\
+Concurrence & threads virtuels, barrières & exclusion mutuelle, progression \\
+Résilience & serveur HTTP réel, pannes injectées & timeout, retry, disjoncteur, repli \\
+Docker & Testcontainers & ZooKeeper réel \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+JUnit 6 est le successeur de JUnit 5 et conserve l'API \texttt{org.junit.jupiter}
+utilisée par les tests demandés.
+
+\subsection{Résultats}
+
+\begin{center}
+\begin{tabular}{@{}lr@{}}
+\toprule
+Module & Tests \\
+\midrule
+\texttt{dining-common} & 10 \\
+\texttt{philosopher-service} & 20 \\
+\texttt{monitor-service} & 15 \\
+\texttt{supervisor-service} & 12 \\
+\texttt{coordination-service} & 10 \\
+\texttt{graph-service} & 49 \\
+\midrule
+Total & \textbf{116} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Tous les tests passent. Le test Docker ajoute un test (117 au total) et vérifie
+l'acquisition et la libération réelles avec ZooKeeper.
+
+\subsection{Propriétés vérifiées}
+
+\begin{itemize}[leftmargin=1.2cm]
+  \item exclusion mutuelle sur les fourchettes (5 philosophes, 5 repas chacun) ;
+  \item progression : le test se termine, pas d'interblocage ;
+  \item équité : chaque philosophe obtient ses repas ;
+  \item idempotence des demandes, transferts et événements ;
+  \item exactitude du degré distribué (comparaison au calcul séquentiel) ;
+  \item validité du chemin d'accessibilité ;
+  \item redistribution et repli local en cas de panne ;
+  \item ouverture du disjoncteur et respect du timeout ;
+  \item API REST et validation des erreurs.
+\end{itemize}
+
+\subsection{Limites de la validation}
+
+Les tests ne constituent pas une preuve formelle. Le réseau en mémoire est fiable et
+synchrone, les pannes sont injectées et la famine n'est vérifiée que sur une exécution
+bornée. Une vérification formelle (TLA+, PlusCal) serait nécessaire pour établir les
+invariants pour tout ordonnancement. Le rapport distingue donc clairement « testé » de
+« prouvé ».
+
+%=====================================================================
+\section{Architecture Master--Worker}
+
+\subsection{Partitionnement}
+
+Trois stratégies sont proposées :
+
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Stratégie & Avantage & Limite \\
+\midrule
+\texttt{RANGE} & simple, localité & dépend de l'ordre des nœuds \\
+\texttt{ROUND\_ROBIN} & équilibrage à $\pm 1$ & ignore la topologie \\
+\texttt{HASH} & stable, indépendant de l'ordre & coût de hachage \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Chaque Worker reçoit uniquement les nœuds de sa partition et leur liste de successeurs.
+Les arcs sortants vers d'autres partitions restent dans la liste du nœud source.
+
+\subsection{Degré sans double comptage}
+
+Le degré sortant d'un nœud se lit dans sa propre liste d'adjacence. Comme chaque nœud
+n'appartient qu'à une seule partition, chaque arc n'est compté qu'une fois, même s'il
+relie deux partitions. Le Master fusionne les résultats partiels par nœud.
+
+\subsection{Accessibilité}
+
+Le Master exécute un BFS par frontières : la frontière courante est répartie entre les
+Workers propriétaires, chaque Worker renvoie les successeurs de ses nœuds, le Master
+déduplique et mémorise les parents, puis construit la frontière suivante. Le résultat
+contient \texttt{reachable}, \texttt{visited}, \texttt{iterations}, \texttt{path} et
+\texttt{degraded}.
+
+\subsection{Pannes}
+
+\begin{center}
+\begin{tabular}{@{}p{4cm}p{8cm}@{}}
+\toprule
+Panne & Réaction \\
+\midrule
+Worker lent & timeout \\
+Worker en erreur & retry puis redistribution \\
+Tous les Workers en erreur & calcul local, \texttt{degraded = true} \\
+Réponse tardive & tâche relancée, idempotence \\
+Résultat dupliqué & cache par \texttt{taskId} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Les identifiants de tâche sont uniques par calcul
+(\texttt{degree-<uuid>-<partition>}), ce qui évite qu'un Worker renvoie le résultat mis en
+cache d'une exécution précédente.
+
+\subsection{Performances}
+
+Mesures avec le transport \emph{in-process}, trois répétitions, graphe généré avec
+\texttt{averageDegree = 4}, \texttt{seed = 42} :
+
+\begin{center}
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+Nœuds & Arcs & Séquentiel & 1 Worker & 2 Workers & 3 Workers \\
+\midrule
+500 & 2\,000 & 2 ms & 15,0 ms ($\times 0{,}13$) & 8,0 ms ($\times 0{,}25$) & 5,7 ms ($\times 0{,}35$) \\
+5\,000 & 20\,000 & 7 ms & 33,7 ms ($\times 0{,}21$) & 29,3 ms ($\times 0{,}24$) & 22,7 ms ($\times 0{,}31$) \\
+20\,000 & 80\,000 & 30 ms & 99,0 ms ($\times 0{,}30$) & 98,7 ms ($\times 0{,}30$) & 105,3 ms ($\times 0{,}28$) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Le calcul distribué est plus lent que le calcul séquentiel sur ces tailles : le graphe est
+petit, le calcul de degré est trivial, le transport copie et sérialise les partitions, et
+le Master ajoute la coordination et la fusion. Le parallélisme devient intéressant lorsque
+le calcul par nœud est coûteux ou que le graphe est très grand. La limite principale est
+que \textbf{le coût de communication domine le calcul}.
+
+Le BFS sur 2\,000 nœuds avec 3 partitions renvoie un résultat accessible, 834 nœuds
+visités, 5 itérations, un chemin de 6 nœuds, sans mode dégradé, en 10 ms.
+
+%=====================================================================
+\section{DevOps et exploitation}
+
+\subsection{Docker et Compose}
+
+Le \texttt{Dockerfile} est multi-stage et générique : l'argument \texttt{MODULE} choisit
+le service à construire. L'image finale ne contient que le JRE et le jar. Compose démarre
+ZooKeeper, Kafka en mode KRaft, le moniteur, le superviseur, la coordination, cinq
+philosophes en mode \texttt{TOKEN}, le Master et trois Workers.
+
+\subsection{Kafka}
+
+Kafka est optionnel. Le transport nominal reste HTTP ; si \texttt{KAFKA\_ENABLED} est
+vrai, le même événement est publié sur \texttt{dining.events}. Le moniteur déduplique par
+\texttt{eventId}, donc un événement reçu par les deux canaux n'est comptabilisé qu'une
+fois.
+
+\subsection{Kubernetes}
+
+Les manifests décrivent un namespace, un ConfigMap, ZooKeeper, Kafka, les services
+d'observation, un StatefulSet de trois Workers et un Deployment Master. Les sondes
+\texttt{readiness}/\texttt{liveness} utilisent Actuator et les ressources sont bornées.
+Les limites (ZooKeeper/Kafka mono-nœud, Master non répliqué, absence de TLS) sont
+documentées : c'est un déploiement pédagogique, pas une plateforme de production.
+
+\subsection{CI/CD}
+
+GitHub Actions exécute :
+
+\begin{enumerate}[leftmargin=1.2cm]
+  \item \texttt{build} : JDK 21, \texttt{mvn verify}, publication des rapports Surefire ;
+  \item \texttt{docker} : construction des cinq images en matrice ;
+  \item \texttt{integration-docker} : tests Testcontainers sur déclenchement manuel.
+\end{enumerate}
+
+\subsection{Supervision et pannes}
+
+Actuator fournit health, metrics et Prometheus. Le moniteur expose un tableau de bord SSE.
+Les journaux sont écrits sur stdout, compatibles Docker et Kubernetes. Les timeouts, retries
+et disjoncteurs limitent l'impact des pannes ; le graphe bascule en calcul local si
+nécessaire.
+
+%=====================================================================
+\section{Difficultés et solutions}
+
+\begin{longtable}{@{}p{3.2cm}p{4.4cm}p{6.4cm}@{}}
+\toprule
+Difficulté & Symptôme & Solution \\
+\midrule
+Spring Boot 4 / JUnit 6 & API de test déplacées, Jackson 3 & migration des imports,
+\texttt{MockMvc} construit manuellement \\
+Mock HTTP & expectations ajoutées après des requêtes & toutes les expectations déclarées
+avant l'appel \\
+Course dans le protocole & fourchette détenue par deux philosophes & engagement atomique
+sous \texttt{mealMonitor} \\
+Cache du Worker & résultat d'un ancien graphe renvoyé & identifiants de tâche uniques \\
+Verrou ZooKeeper & libération sur un autre thread impossible & verrou non réentrant
+Curator \\
+Kafka optionnel & double ingestion HTTP/Kafka & activation conditionnelle + déduplication \\
+Docker absent & tests Testcontainers impossibles & tag \texttt{docker} exclu par défaut,
+job CI dédié \\
+Chemins Windows & arguments Maven mal interprétés & scripts PowerShell et guillemets \\
+\bottomrule
+\end{longtable}
+
+%=====================================================================
+\section{Limites et améliorations}
+
+\begin{center}
+\begin{tabular}{@{}p{4cm}p{4.2cm}p{5.6cm}@{}}
+\toprule
+Limite & Impact & Piste \\
+\midrule
+Transfert incertain & jeton gelé & récupération à trois phases, journal \\
+Master non répliqué & panne totale & leader election, Raft \\
+Moniteur en mémoire & perte d'historique & Kafka + base, replay \\
+Pas de preuve formelle & garanties non exhaustives & TLA+/PlusCal \\
+Réseau de test fiable & pertes non simulées & proxy fautif, chaos testing \\
+Pas d'authentification & sécurité & OAuth2, mTLS, NetworkPolicy \\
+ZooKeeper/Kafka mono-nœud & pas de haute disponibilité & clusters répliqués \\
+Benchmark local & pas de gain mesuré & JMH, cluster réel, grands graphes \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+%=====================================================================
+\section{Conclusion}
+
+Le projet couvre l'ensemble du sujet. Il montre concrètement la faille d'un superviseur
+naïf et la corrige par une section critique verrouillée ; il conçoit un protocole distribué
+à jetons complet, avec horloge logique, ordre total, préemption, retransmission et gestion
+des pannes ; il compare cette solution à ZooKeeper via un contrat commun ; il valide les
+propriétés par 116 tests, dont un test de concurrence qui a révélé puis permis de corriger
+un bug réel ; il étend l'architecture en Master--Worker pour le degré et l'accessibilité ;
+il fournit enfin une chaîne DevOps complète.
+
+La principale leçon est que la correction d'un système distribué ne repose pas seulement
+sur un verrou ou un protocole : elle dépend de la discipline de concurrence, de la gestion
+des messages perdus, de l'observation et de tests capables de reproduire les courses. Les
+limites restantes sont explicitées et ouvrent des pistes de travail.
+
+%=====================================================================
+\appendix
+\section{Commandes utiles}
+
+\begin{lstlisting}
+mvn -B clean verify
+.\scripts\run-local.ps1
+docker compose up --build
+kubectl apply -k k8s/
+mvn -B test -Dexcluded.groups=integration-desactivee
+\end{lstlisting}
+
+\section{Ports}
+
+\begin{center}
+\begin{tabular}{@{}lr@{}}
+\toprule
+Service & Port \\
+\midrule
+monitor & 8081 \\
+supervisor & 8082 \\
+coordination & 8083 \\
+graph & 8084 \\
+philosopher & 8090 (8091--8095 en local) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Glossaire}
+
+\begin{description}[leftmargin=1.2cm]
+  \item[Jeton] droit exclusif d'utiliser une fourchette.
+  \item[Horloge de Lamport] compteur logique qui ordonne causalement les événements.
+  \item[Section critique] code qui ne doit pas s'exécuter simultanément.
+  \item[Préemption] retrait d'un jeton à un philosophe qui n'a pas commencé à manger.
+  \item[Bail] droit temporaire, expirant automatiquement.
+  \item[BFS] parcours en largeur.
+  \item[Partition] sous-ensemble de nœuds confié à un Worker.
+  \item[Disjoncteur] mécanisme qui arrête les appels vers un service en échec.
+\end{description}
+
+\end{document}

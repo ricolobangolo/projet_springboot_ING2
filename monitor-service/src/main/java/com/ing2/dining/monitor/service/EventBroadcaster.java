@@ -12,6 +12,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import com.ing2.dining.common.domain.PhilosopherEvent;
 
+import jakarta.annotation.PreDestroy;
+
 /**
  * Diffusion des evenements vers les clients du tableau de bord.
  *
@@ -68,5 +70,23 @@ public class EventBroadcaster {
                 emitters.remove(emitter);
             }
         }
+    }
+
+    /**
+     * Ferme les connexions SSE a l'arret du contexte.
+     *
+     * <p>Sans cette fermeture, les requetes asynchrones restent ouvertes et empechent
+     * l'application de s'arreter proprement (notamment dans les tests d'integration).
+     */
+    @PreDestroy
+    public void close() {
+        for (SseEmitter emitter : emitters) {
+            try {
+                emitter.complete();
+            } catch (IllegalStateException e) {
+                log.debug("Connexion SSE deja terminee : {}", e.getMessage());
+            }
+        }
+        emitters.clear();
     }
 }

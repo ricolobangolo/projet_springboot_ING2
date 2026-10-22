@@ -12,10 +12,10 @@ import java.util.Objects;
 public final class ForkToken {
 
     private final int forkId;
-    private String tokenHolderId;
-    private boolean tokenPresent;
-    private String pendingReceiverId;
-    private TokenRequest lastRequest;
+    private volatile String tokenHolderId;
+    private volatile boolean tokenPresent;
+    private volatile String pendingReceiverId;
+    private volatile TokenRequest lastRequest;
 
     public ForkToken(int forkId, String ownerId) {
         this.forkId = forkId;

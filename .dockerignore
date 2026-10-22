@@ -1,0 +1,15 @@
+.git
+.gitignore
+.idea
+.vscode
+**/target
+*.log
+mvn-*.log
+projet.pdf
+projet.txt
+docs
+k8s
+scripts
+rapport
+README.md
+docker-compose.yml

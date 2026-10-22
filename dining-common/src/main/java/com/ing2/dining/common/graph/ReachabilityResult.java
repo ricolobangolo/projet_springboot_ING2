@@ -1,5 +1,7 @@
 package com.ing2.dining.common.graph;
 
+import java.util.List;
+
 /**
  * Resultat final du calcul d'accessibilite produit par le Master.
  *
@@ -11,6 +13,8 @@ package com.ing2.dining.common.graph;
  * @param workersUsed Workers sollicites
  * @param durationMs duree totale du calcul
  * @param path       un chemin valide source -> target lorsque {@code reachable} est vrai
+ * @param degraded   vrai si le Master a du calculer localement une partition dont le
+ *                   Worker etait indisponible (resultat toujours correct, mais moins parallelise)
  */
 public record ReachabilityResult(
         String source,
@@ -18,12 +22,13 @@ public record ReachabilityResult(
         boolean reachable,
         int visited,
         int iterations,
-        java.util.List<String> workersUsed,
+        List<String> workersUsed,
         long durationMs,
-        java.util.List<String> path) {
+        List<String> path,
+        boolean degraded) {
 
     public ReachabilityResult {
-        workersUsed = workersUsed == null ? java.util.List.of() : java.util.List.copyOf(workersUsed);
-        path = path == null ? java.util.List.of() : java.util.List.copyOf(path);
+        workersUsed = workersUsed == null ? List.of() : List.copyOf(workersUsed);
+        path = path == null ? List.of() : List.copyOf(path);
     }
 }
