@@ -1,6 +1,6 @@
 # Stratégie de tests et résultats
 
-Le projet compte **116 tests exécutés par défaut** (117 avec le test Docker) répartis
+Le projet compte **119 tests exécutés par défaut** (120 avec le test Docker) répartis
 sur les six modules. L'objectif n'est pas d'atteindre un pourcentage de couverture
 artificiel, mais de vérifier les propriétés qui comptent :
 
@@ -55,11 +55,12 @@ Le paramètre `excluded.groups` est défini dans le `pom.xml` racine à `docker`
 | `philosopher-service` | 20 | `TokenProtocolTest` (6), `PhilosopherControllerTest` (5), `PhilosopherAgentTest` (3), `SupervisedStrategyTest` (3), `ZookeeperStrategyTest` (2), `TokenNetworkConcurrencyTest` (1) |
 | `monitor-service` | 15 | `DashboardServiceTest` (5), `MonitorControllerTest` (5), `EventStoreTest` (4), `MonitorSseIntegrationTest` (1) |
 | `supervisor-service` | 12 | `ForkRegistryTest` (7), `SupervisorControllerTest` (5) |
-| `coordination-service` | 10 | `LocalLockManagerTest` (6), `LockControllerTest` (4) |
+| `coordination-service` | 13 | `LocalLockManagerTest` (6), `LockControllerTest` (4), `ZookeeperLockManagerTest` (3) |
 | `graph-service` | 49 | `GraphPartitionerTest` (11), `MasterServiceTest` (11), `MasterControllerTest` (8), `WorkerServiceTest` (8), `GraphGeneratorTest` (6), `HttpWorkerTransportTest` (5) |
-| **Total** | **116** | |
+| **Total** | **119** | |
 
-Le test `ZookeeperLockManagerDockerTest` ajoute **1 test** lorsqu'il est activé.
+Le test `ZookeeperLockManagerDockerTest` ajoute **1 test** lorsqu'il est activé,
+soit **120** avec Docker.
 
 ---
 
@@ -163,6 +164,9 @@ Le test `ZookeeperLockManagerDockerTest` ajoute **1 test** lorsqu'il est activé
 | `mutualExclusionUnderContention` | concurrence sur un même verrou |
 | `exposesBackend` | backend `local` |
 | `acquireAndRelease`, `secondAcquisitionDenied`, `releaseWithWrongLeaseConflicts`, `exposesInfo` | API REST |
+| `acquiresAndReleasesWithRealZookeeper` | vrai serveur ZooKeeper en mémoire : acquisition, bail, libération |
+| `excludesTwoClientsOnTheSameFork` | exclusion mutuelle entre deux clients Curator distincts |
+| `releasesExpiredLease` | le reaper libère un bail expiré et rend la fourchette |
 
 ---
 
@@ -243,14 +247,29 @@ représentatif du comportement réseau, sans dépendance externe.
 | `MasterControllerTest` | contexte graph, transport in-process |
 | `SupervisorControllerTest` | contexte superviseur, scénario de course |
 | `LockControllerTest` | contexte coordination, backend local |
-| `ZookeeperLockManagerDockerTest` | Testcontainers + ZooKeeper réel |
+| `ZookeeperLockManagerTest` | serveur ZooKeeper en mémoire (`curator-test`), sans Docker |
+| `ZookeeperLockManagerDockerTest` | Testcontainers + ZooKeeper réel (optionnel) |
 
 > Spring Boot 4 ne fournit plus `@AutoConfigureMockMvc` dans le même package. Les tests
 > utilisent `@SpringBootTest` + `WebApplicationContext` + `MockMvcBuilders.webAppContextSetup`.
 
 ---
 
-## 7. Test Docker / Testcontainers
+## 7. ZooKeeper : test local et test Docker
+
+### 7.1 Test par défaut, sans Docker
+
+`ZookeeperLockManagerTest` démarre un serveur ZooKeeper en mémoire avec
+`org.apache.curator.test.TestingServer`. Il exerce le **vrai** backend Curator
+(`InterProcessSemaphoreMutex`) sans infrastructure externe :
+
+1. acquisition, exposition de l'état et libération avec le bon bail ;
+2. exclusion mutuelle entre deux clients Curator distincts ;
+3. expiration d'un bail et réattribution de la fourchette.
+
+Ce test s'exécute donc avec `mvn verify`, sur n'importe quelle machine.
+
+### 7.2 Test conteneurisé optionnel
 
 `ZookeeperLockManagerDockerTest` démarre un conteneur `zookeeper:3.9.2`, configure le
 backend `zookeeper` via `@DynamicPropertySource`, puis vérifie :
@@ -260,8 +279,8 @@ backend `zookeeper` via `@DynamicPropertySource`, puis vérifie :
 3. libération par `P1` avec le bon bail ;
 4. acquisition par `P2` après libération.
 
-Le test est annoté `@Tag("docker")` et exclu par défaut, car Docker n'est pas disponible
-sur toutes les machines de développement.
+Le test est annoté `@Tag("docker")` et exclu par défaut : il valide l'image de
+déploiement, pas la logique applicative déjà couverte en mémoire.
 
 ---
 
@@ -274,7 +293,7 @@ sur toutes les machines de développement.
 [INFO] philosopher-service ....................... SUCCESS (20 tests)
 [INFO] monitor-service ........................... SUCCESS (15 tests)
 [INFO] supervisor-service ........................ SUCCESS (12 tests)
-[INFO] coordination-service ...................... SUCCESS (10 tests)
+[INFO] coordination-service ...................... SUCCESS (13 tests)
 [INFO] graph-service ............................. SUCCESS (49 tests)
 [INFO] BUILD SUCCESS
 ```
@@ -329,7 +348,7 @@ Les tests sont conçus pour être **reproductibles** :
 | Version naïve | `RaceDemoService`, `unsafeModeAllowsDoubleAllocation` |
 | Section critique verrouillée | `lockedModeIsAtomic` |
 | Protocole à jetons | `TokenProtocolTest`, `TokenNetworkConcurrencyTest` |
-| ZooKeeper | `LocalLockManagerTest`, `ZookeeperLockManagerDockerTest` |
+| ZooKeeper | `LocalLockManagerTest`, `ZookeeperLockManagerTest`, `ZookeeperLockManagerDockerTest` |
 | Moniteur / événements | `EventStoreTest`, `DashboardServiceTest`, `MonitorSseIntegrationTest` |
 | Degré distribué | `MasterServiceTest`, `GraphPartitionerTest` |
 | Accessibilité | `MasterServiceTest` |

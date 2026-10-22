@@ -4,7 +4,7 @@ Projet pédagogique Master Informatique : du comportement naïf d'un philosophe 
 l'exclusion mutuelle distribuée, puis au calcul Master-Worker sur un grand graphe.
 
 L'ensemble est implémenté en **Spring Boot 4 / Java 21**, organisé en six modules Maven,
-testé (**116 tests**), conteneurisé (Docker), orchestré (Kubernetes) et intégré dans une
+testé (**119 tests**), conteneurisé (Docker), orchestré (Kubernetes) et intégré dans une
 chaîne CI/CD GitHub Actions.
 
 ---
@@ -18,7 +18,7 @@ chaîne CI/CD GitHub Actions.
 | Section critique protégée par verrou | `ForkRegistry` verrouillé (ReentrantLock par fourchette) |
 | Exclusion mutuelle distribuée à jetons | `TokenProtocol` dans `philosopher-service` |
 | Comparaison avec ZooKeeper | `coordination-service` (Curator / ZooKeeper + backend local) |
-| Tests unitaires, intégration, concurrence, panne | 116 tests, Testcontainers, injection de pannes |
+| Tests unitaires, intégration, concurrence, panne | 119 tests, ZooKeeper en mémoire, Testcontainers, injection de pannes |
 | Architecture Master-Worker (degré, accessibilité) | `graph-service` : partitionnement, degré distribué, BFS distribué, benchmark |
 | DevOps (Docker, Kafka, Kubernetes, CI/CD) | `Dockerfile`, `docker-compose.yml`, `k8s/`, `.github/workflows/ci.yml` |
 
@@ -117,7 +117,7 @@ mvn -B clean verify
 .\scripts\build.ps1
 ```
 
-Résultat attendu : six modules compilés, **116 tests** verts, jars exécutables dans
+Résultat attendu : six modules compilés, **119 tests** verts, jars exécutables dans
 `*/target/`.
 
 ### Sans Docker (Windows, processus locaux)
@@ -257,7 +257,9 @@ mvn test -Dexcluded.groups=integration-desactivee   # inclut les tests Docker
 ```
 
 Les tests marqués `@Tag("docker")` (Testcontainers / ZooKeeper) sont exclus par défaut.
-Ils sont exécutés par le job GitHub Actions `integration-docker` (workflow manuel).
+Le backend ZooKeeper est déjà couvert sans Docker par `ZookeeperLockManagerTest`
+(serveur ZooKeeper en mémoire). Le test conteneurisé est exécuté par le job GitHub
+Actions `integration-docker` (workflow manuel).
 
 Répartition :
 
@@ -267,9 +269,9 @@ Répartition :
 | `philosopher-service` | 20 |
 | `monitor-service` | 15 |
 | `supervisor-service` | 12 |
-| `coordination-service` | 10 |
+| `coordination-service` | 13 |
 | `graph-service` | 49 |
-| **Total** | **116** |
+| **Total** | **119** |
 
 Points testés notables :
 
@@ -302,7 +304,7 @@ Détails : [docs/tests.md](docs/tests.md).
 ├─ docker-compose.yml          plateforme complète
 ├─ Dockerfile                  image générique (ARG MODULE)
 ├─ k8s/                        namespace, ConfigMap, infrastructure, services
-├─ scripts/                    build, run-local, demo, tests Docker
+├─ scripts/                    build, run-local, demo, tests Docker, validation DevOps
 ├─ docs/                       architecture, protocole, tests, DevOps, rapport
 ├─ rapport/                    rapport technique LaTeX + PDF
 └─ .github/workflows/ci.yml    CI/CD

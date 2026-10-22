@@ -13,6 +13,7 @@ x-philosopher-common: &philosopher-common
     context: .
     args:
       MODULE: philosopher-service
+      PORT: 8090
   image: dining/philosopher-service:1.0.0
   depends_on:
     - monitor
@@ -71,6 +72,7 @@ services:
       context: .
       args:
         MODULE: monitor-service
+        PORT: 8081
     image: dining/monitor-service:1.0.0
     ports:
       - "8081:8081"
@@ -87,6 +89,7 @@ services:
       context: .
       args:
         MODULE: supervisor-service
+        PORT: 8082
     image: dining/supervisor-service:1.0.0
     ports:
       - "8082:8082"
@@ -100,6 +103,7 @@ services:
       context: .
       args:
         MODULE: coordination-service
+        PORT: 8083
     image: dining/coordination-service:1.0.0
     ports:
       - "8083:8083"
@@ -168,6 +172,7 @@ services:
       context: .
       args:
         MODULE: graph-service
+        PORT: 8084
     image: dining/graph-service:1.0.0
     environment:
       GRAPH_ROLE: WORKER
@@ -181,6 +186,7 @@ services:
       context: .
       args:
         MODULE: graph-service
+        PORT: 8084
     image: dining/graph-service:1.0.0
     environment:
       GRAPH_ROLE: WORKER
@@ -194,6 +200,7 @@ services:
       context: .
       args:
         MODULE: graph-service
+        PORT: 8084
     image: dining/graph-service:1.0.0
     environment:
       GRAPH_ROLE: WORKER
@@ -207,6 +214,7 @@ services:
       context: .
       args:
         MODULE: graph-service
+        PORT: 8084
     image: dining/graph-service:1.0.0
     ports:
       - "8084:8084"

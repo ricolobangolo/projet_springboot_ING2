@@ -13,7 +13,7 @@ de démonstration.
 |---|---|---|
 | JDK | 21+ | compilation (`--release 21`), exécution |
 | Maven | 3.9+ | build et tests |
-| Docker Desktop | récent | images, Compose, Testcontainers |
+| Docker Desktop | récent (optionnel) | images, Compose, Testcontainers ; non requis pour compiler et tester |
 | kubectl | 1.27+ | déploiement Kubernetes |
 | PowerShell | 5.1+ / 7+ | scripts fournis |
 
@@ -55,7 +55,7 @@ java -jar monitor-service/target/monitor-service-1.0.0.jar
 
 | Commande | Effet |
 |---|---|
-| `mvn test` | tests unitaires et d'intégration locaux, Docker exclu |
+| `mvn test` | tests unitaires et d'intégration locaux, sans Docker |
 | `mvn verify` | idem + packaging |
 | `mvn test -Dexcluded.groups=integration-desactivee` | inclut les tests `@Tag("docker")` |
 
@@ -68,22 +68,30 @@ donc aucun test n'est exclu.
 ## 3. Image Docker
 
 Le `Dockerfile` est **générique** : il construit n'importe lequel des cinq services avec
-l'argument `MODULE`.
+les arguments `MODULE` (module Maven) et `PORT` (port HTTP exposé).
 
 ```dockerfile
 ARG MODULE=philosopher-service
+ARG PORT=8080
 
 FROM maven:3.9.9-eclipse-temurin-21 AS build
+ARG MODULE
 WORKDIR /workspace
 COPY . .
-RUN mvn -B -ntp -q -pl ${MODULE} -am -DskipTests package
+RUN mvn -B -ntp -q -pl "${MODULE}" -am -DskipTests package
 
 FROM eclipse-temurin:21-jre
 ARG MODULE
+ARG PORT
 WORKDIR /app
 COPY --from=build /workspace/${MODULE}/target/${MODULE}-1.0.0.jar app.jar
+EXPOSE ${PORT}
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-XX:+ExitOnOutOfMemoryError", "-jar", "/app/app.jar"]
 ```
+
+> Les `ARG` déclarés avant le premier `FROM` ne sont **pas** visibles dans les étapes :
+> ils doivent être re-déclarés dans chaque stage qui les utilise. Sans cela, `${MODULE}`
+> est vide et le build échoue.
 
 Construction manuelle :
 
@@ -103,8 +111,8 @@ docker build --build-arg MODULE=graph-service   -t dining/graph-service:1.0.0 .
   le code.
 - **Image non-root** : le conteneur tourne avec l'utilisateur par défaut de l'image
   Temurin. Pour la production, créer un utilisateur dédié et ajouter `USER`.
-- **`EXPOSE 8080`** est indicatif : chaque service écoute sur son propre port
-  (8081-8084, 8090), configuré par Spring. Compose et Kubernetes publient le bon port.
+- **`EXPOSE ${PORT}`** documente le port réel de chaque service (8081-8084, 8090).
+  Compose et Kubernetes publient de toute façon le port configuré par Spring.
 - **Pas de healthcheck Docker** : Compose utilise `depends_on` simple. Kubernetes utilise
   les sondes Actuator.
 
@@ -351,7 +359,27 @@ Ces ajouts seraient naturels pour une mise en production.
 | `scripts/run-local.ps1` | compile puis démarre les services et 5 philosophes |
 | `scripts/run-docker.ps1` | vérifie Docker puis `docker compose up --build` |
 | `scripts/test-docker.ps1` | tests avec Testcontainers |
+| `scripts/verify_devops.py` | validation statique Dockerfile / Compose / Kubernetes |
 | `scripts/demo.ps1` | interroge les services et lance un scénario complet |
+
+### `verify_devops.py`
+
+Sans Docker ni cluster, le script vérifie 400+ invariants qui cassent le plus souvent un
+déploiement :
+
+- `Dockerfile` : `ARG` re-déclarés dans chaque stage, chemin du jar, `EXPOSE ${PORT}` ;
+- Compose : modules et images, ports publiés cohérents avec `application.yml`, réseau,
+  `depends_on`, variables d'environnement, URLs internes, unicité des ports hôte ;
+- Kubernetes : images, `containerPort`, sondes, sélecteurs de Service, ConfigMap,
+  ressources kustomize, namespace ;
+- cohérence croisée entre les manifests et les fichiers `application.yml`.
+
+```powershell
+python scripts/verify_devops.py            # résumé
+python scripts/verify_devops.py --verbose  # détail des contrôles
+```
+
+Code retour `1` si une incohérence est détectée, ce qui permet de l'utiliser en CI.
 
 ### `run-local.ps1`
 
@@ -446,7 +474,7 @@ Le projet **n'est pas prêt pour la production** en l'état. Avant un déploieme
 ```text
 code
  │
- ├─ mvn verify ───────────────► tests (116) + jars
+ ├─ mvn verify ───────────────► tests (119) + jars
  │
  ├─ docker build (MODULE) ────► 5 images
  │

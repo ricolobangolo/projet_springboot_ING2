@@ -57,7 +57,7 @@ du dîner des philosophes, puis une architecture Master--Worker de calcul distri
 un graphe. Trois familles de solutions sont comparées : la supervision centralisée
 (naïve puis verrouillée), un protocole pair à pair à jetons fondé sur une horloge de
 Lamport, et des verrous distribués Apache Curator/ZooKeeper. Le système est validé par
-116 tests, dont un test de concurrence qui a révélé puis permis de corriger une course
+119 tests, dont un test de concurrence qui a révélé puis permis de corriger une course
 critique dans le protocole. Il est conteneurisé, orchestré avec Kubernetes et intégré
 dans une chaîne CI/CD GitHub Actions.
 \end{abstract}
@@ -303,7 +303,9 @@ Le choix d'un verrou \textbf{non réentrant} est important : dans un serveur HTT
 l'acquisition et la libération peuvent être traitées par des threads différents.
 \texttt{InterProcessMutex} mémorise le thread propriétaire et échouerait à la libération.
 Si la session ZooKeeper expire, Curator libère les nœuds éphémères ; le reaper applicatif
-est un complément.
+est un complément. Le backend est validé sans Docker par un serveur ZooKeeper en mémoire
+(\texttt{curator-test}), qui exerce la vraie recette Curator et l'exclusion mutuelle entre
+deux clients.
 
 \begin{center}
 \begin{tabular}{@{}p{3.2cm}p{3.4cm}p{3.4cm}p{3.6cm}@{}}
@@ -337,7 +339,8 @@ Unitaire & JUnit 6 (API Jupiter, compatible JUnit 5), AssertJ, Mockito & logique
 Intégration & Spring Boot Test, MockMvc & contexte, API, SSE \\
 Concurrence & threads virtuels, barrières & exclusion mutuelle, progression \\
 Résilience & serveur HTTP réel, pannes injectées & timeout, retry, disjoncteur, repli \\
-Docker & Testcontainers & ZooKeeper réel \\
+Docker & Testcontainers & ZooKeeper réel (optionnel) \\
+ZooKeeper local & \texttt{curator-test} (\texttt{TestingServer}) & vrai backend Curator sans Docker \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -356,16 +359,18 @@ Module & Tests \\
 \texttt{philosopher-service} & 20 \\
 \texttt{monitor-service} & 15 \\
 \texttt{supervisor-service} & 12 \\
-\texttt{coordination-service} & 10 \\
+\texttt{coordination-service} & 13 \\
 \texttt{graph-service} & 49 \\
 \midrule
-Total & \textbf{116} \\
+Total & \textbf{119} \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-Tous les tests passent. Le test Docker ajoute un test (117 au total) et vérifie
-l'acquisition et la libération réelles avec ZooKeeper.
+Tous les tests passent. Le test Docker ajoute un test (120 au total) et vérifie
+l'acquisition et la libération réelles avec ZooKeeper. Le même contrat est couvert
+sans Docker par \texttt{Zookeeper\-LockManagerTest}, qui démarre un serveur ZooKeeper
+en mémoire avec \texttt{curator-test}.
 
 \subsection{Propriétés vérifiées}
 
@@ -476,10 +481,14 @@ visités, 5 itérations, un chemin de 6 nœuds, sans mode dégradé, en 10 ms.
 
 \subsection{Docker et Compose}
 
-Le \texttt{Dockerfile} est multi-stage et générique : l'argument \texttt{MODULE} choisit
-le service à construire. L'image finale ne contient que le JRE et le jar. Compose démarre
+Le \texttt{Dockerfile} est multi-stage et générique : les arguments \texttt{MODULE} et
+\texttt{PORT} choisissent le service et le port exposé. Ils sont re-déclarés dans chaque
+étape, car un \texttt{ARG} déclaré avant le premier \texttt{FROM} n'est pas visible dans
+les stages. L'image finale ne contient que le JRE et le jar. Compose démarre
 ZooKeeper, Kafka en mode KRaft, le moniteur, le superviseur, la coordination, cinq
-philosophes en mode \texttt{TOKEN}, le Master et trois Workers.
+philosophes en mode \texttt{TOKEN}, le Master et trois Workers. Un script
+\texttt{verify\_devops.py} contrôle statiquement la cohérence des images, des ports, des
+variables et des manifests, sans Docker ni cluster.
 
 \subsection{Kafka}
 
@@ -530,8 +539,8 @@ Cache du Worker & résultat d'un ancien graphe renvoyé & identifiants de tâche
 Verrou ZooKeeper & libération sur un autre thread impossible & verrou non réentrant
 Curator \\
 Kafka optionnel & double ingestion HTTP/Kafka & activation conditionnelle + déduplication \\
-Docker absent & tests Testcontainers impossibles & tag \texttt{docker} exclu par défaut,
-job CI dédié \\
+Docker absent & déploiement non exécuté localement & ZooKeeper testé en mémoire,
+images validées statiquement, tag \texttt{docker} exclu par défaut, job CI dédié \\
 Chemins Windows & arguments Maven mal interprétés & scripts PowerShell et guillemets \\
 \bottomrule
 \end{longtable}
@@ -563,7 +572,7 @@ Le projet couvre l'ensemble du sujet. Il montre concrètement la faille d'un sup
 naïf et la corrige par une section critique verrouillée ; il conçoit un protocole distribué
 à jetons complet, avec horloge logique, ordre total, préemption, retransmission et gestion
 des pannes ; il compare cette solution à ZooKeeper via un contrat commun ; il valide les
-propriétés par 116 tests, dont un test de concurrence qui a révélé puis permis de corriger
+propriétés par 119 tests, dont un test de concurrence qui a révélé puis permis de corriger
 un bug réel ; il étend l'architecture en Master--Worker pour le degré et l'accessibilité ;
 il fournit enfin une chaîne DevOps complète.
 

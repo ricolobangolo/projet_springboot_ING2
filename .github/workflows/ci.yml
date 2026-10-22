@@ -26,6 +26,11 @@ jobs:
       - name: Compiler et tester tous les modules
         run: mvn -B -ntp verify
 
+      - name: Verifier la coherence Docker / Compose / Kubernetes
+        run: |
+          python3 -m pip install --quiet pyyaml
+          python3 scripts/verify_devops.py
+
       - name: Publier les rapports de tests
         if: always()
         uses: actions/upload-artifact@v4
@@ -42,12 +47,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module:
-          - philosopher-service
-          - monitor-service
-          - supervisor-service
-          - coordination-service
-          - graph-service
+        include:
+          - module: philosopher-service
+            port: 8090
+          - module: monitor-service
+            port: 8081
+          - module: supervisor-service
+            port: 8082
+          - module: coordination-service
+            port: 8083
+          - module: graph-service
+            port: 8084
     steps:
       - uses: actions/checkout@v4
 
@@ -60,6 +70,7 @@ jobs:
           push: false
           build-args: |
             MODULE=${{ matrix.module }}
+            PORT=${{ matrix.port }}
           tags: dining/${{ matrix.module }}:ci
 
   integration-docker:

@@ -14,7 +14,7 @@ Projet pédagogique – Master Informatique
 |---|---|
 | Stack | Java 21, Spring Boot 4.1.1, Maven multi-module |
 | Modules | 6 (`dining-common` + 5 services) |
-| Tests | 116 tests locaux, 1 test Docker/Testcontainers |
+| Tests | 119 tests locaux, 1 test Docker/Testcontainers optionnel |
 | Déploiement | Docker Compose, Kubernetes, GitHub Actions |
 | Dépôt | code source, scripts, manifests et documentation |
 
@@ -36,7 +36,7 @@ Le projet étend ensuite ces services avec une architecture **Master-Worker** po
 calculer le degré des nœuds d'un grand graphe et résoudre le problème d'accessibilité par
 un BFS distribué, avec tolérance aux pannes et repli local.
 
-L'ensemble est testé (116 tests), conteneurisé, orchestré et intégré dans une chaîne CI/CD.
+L'ensemble est testé (119 tests), conteneurisé, orchestré et intégré dans une chaîne CI/CD.
 
 ---
 
@@ -111,8 +111,8 @@ Le tableau ci-dessous relie chaque section du sujet à une implémentation concr
 | 3.1 | Sans verrou | chemin `unsafe` avec fenêtre de course | `unsafeModeAllowsDoubleAllocation` |
 | 3.2 | Avec verrou | `ReentrantLock` équitable | `lockedModeIsAtomic` |
 | 3.3 | Protocole à jetons | `TokenProtocol` | `TokenProtocolTest`, `TokenNetworkConcurrencyTest` |
-| 3.4 | ZooKeeper | `coordination-service`, Curator | `LocalLockManagerTest`, test Docker |
-| 4 | Tests unitaires/intégration/concurrence/panne | 116 tests | `docs/tests.md` |
+| 3.4 | ZooKeeper | `coordination-service`, Curator | `ZookeeperLockManagerTest`, test Docker |
+| 4 | Tests unitaires/intégration/concurrence/panne | 119 tests | `docs/tests.md` |
 | 4.5 | Analyse des résultats, limites | ce rapport + `docs/tests.md` | section 8 |
 | 5.1 | Architecture Master-Worker | `graph-service` | `MasterServiceTest` |
 | 5.2 | Partitionnement | `GraphPartitioner` (RANGE, ROUND_ROBIN, HASH) | `GraphPartitionerTest` |
@@ -451,6 +451,7 @@ est un complément, pas un substitut à la surveillance de session.
 | Concurrence | threads virtuels, barrières | exclusion mutuelle, progression |
 | Résilience | serveur HTTP réel, pannes injectées | timeout, retry, disjoncteur, repli |
 | Docker | Testcontainers | ZooKeeper réel |
+| ZooKeeper local | `curator-test` (`TestingServer`) | vrai backend Curator sans Docker |
 
 ### 8.2 Résultats
 
@@ -459,14 +460,16 @@ dining-common ............. 10 tests
 philosopher-service ....... 20 tests
 monitor-service ........... 15 tests
 supervisor-service ........ 12 tests
-coordination-service ...... 10 tests
+coordination-service ...... 13 tests
 graph-service ............. 49 tests
 -------------------------------------
-Total .................... 116 tests
+Total .................... 119 tests
 ```
 
-Tous les tests passent. Le test Docker ajoute 1 test (117 au total) et vérifie
-l'acquisition/libération réelle avec ZooKeeper.
+Tous les tests passent. Le test Docker ajoute 1 test (120 au total) et vérifie
+l'acquisition/libération réelle avec ZooKeeper. Le même contrat est déjà couvert
+sans Docker par `ZookeeperLockManagerTest`, qui démarre un serveur ZooKeeper en
+mémoire avec `curator-test`.
 
 ### 8.3 Propriétés vérifiées
 
@@ -604,10 +607,13 @@ durée = 10 ms
 
 ### 10.1 Docker
 
-- `Dockerfile` multi-stage générique, paramétré par `MODULE` ;
+- `Dockerfile` multi-stage générique, paramétré par `MODULE` et `PORT`, avec `ARG`
+  re-déclarés dans chaque étape ;
 - image finale JRE uniquement ;
 - `-XX:MaxRAMPercentage=75`, `ExitOnOutOfMemoryError` ;
-- `.dockerignore` pour exclure les artefacts.
+- `.dockerignore` pour exclure les artefacts ;
+- `scripts/verify_devops.py` valide statiquement Dockerfile, Compose et Kubernetes
+  (images, ports, variables, sélecteurs, sondes) sans Docker.
 
 ### 10.2 Compose
 
@@ -727,7 +733,7 @@ par `Split-Path`, arguments Maven entre guillemets lorsque nécessaire.
 
 ### 12.1 Tests
 
-- **116 tests** locaux, tous verts ;
+- **119 tests** locaux, tous verts ;
 - **1 test Docker** supplémentaire pour ZooKeeper ;
 - test de concurrence à 5 philosophes / 5 repas : aucune violation, aucune famine ;
 - test de course du superviseur : violations en mode non verrouillé, zéro en mode
@@ -783,7 +789,7 @@ Le projet couvre l'ensemble du sujet :
 - il conçoit un **protocole distribué à jetons** complet, avec horloge logique, ordre
   total, préemption, retransmission et gestion des pannes ;
 - il compare cette solution à **ZooKeeper** via un contrat commun et deux backends ;
-- il valide les propriétés par **116 tests**, dont un test de concurrence qui a révélé
+- il valide les propriétés par **119 tests**, dont un test de concurrence qui a révélé
   puis permis de corriger un bug réel ;
 - il étend l'architecture en **Master-Worker** pour le degré et l'accessibilité, avec
   tolérance aux pannes et benchmark ;
