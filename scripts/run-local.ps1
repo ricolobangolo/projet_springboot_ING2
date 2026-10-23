@@ -17,6 +17,12 @@ if (-not $SkipBuild) {
     }
 }
 
+# Un fichier .ps1 par service est genere dans le dossier temporaire puis lance
+# avec -File. Ce passage par fichier evite les problemes d'echappement des
+# guillemets du JSON (SPRING_APPLICATION_JSON) dans Start-Process -Command,
+# qui cassaient le chemin du jar partage (java: Unable to access jarfile C:\all).
+$stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+
 function Start-ServiceProcess {
     param(
         [string]$Title,
@@ -24,17 +30,22 @@ function Start-ServiceProcess {
         [hashtable]$Environment = @{},
         [string]$SpringJson = ""
     )
-    $lines = @("Set-Location '$root'")
+    $scriptLines = @("Set-Location '$root'")
     foreach ($key in $Environment.Keys) {
         $value = $Environment[$key]
-        $lines += "`$env:$key='$value'"
+        $scriptLines += "`$env:$key='$value'"
     }
     if ($SpringJson -ne "") {
-        $lines += "`$env:SPRING_APPLICATION_JSON='$SpringJson'"
+        $scriptLines += "`$env:SPRING_APPLICATION_JSON='$SpringJson'"
     }
-    $lines += "Write-Host '$Title' -ForegroundColor Green"
-    $lines += "java -jar '$Jar'"
-    Start-Process powershell -ArgumentList "-NoExit", "-Command", ($lines -join "; ") -WindowStyle Normal
+    $scriptLines += "Write-Host '$Title' -ForegroundColor Green"
+    $scriptLines += "java -jar '$Jar'"
+
+    $scriptPath = Join-Path $env:TEMP "dining-local-$stamp-$($Environment['PHILOSOPHER_ID']).ps1"
+    if (Test-Path $scriptPath) { $scriptPath = Join-Path $env:TEMP "dining-local-$stamp-$([IO.Path]::GetFileNameWithoutExtension($Jar))-$([guid]::NewGuid().ToString('N').Substring(0,6)).ps1" }
+    [IO.File]::WriteAllText($scriptPath, ($scriptLines -join "`r`n") + "`r`n", (New-Object System.Text.UTF8Encoding($false)))
+
+    Start-Process powershell -ArgumentList "-NoExit", "-ExecutionPolicy", "Bypass", "-File", "`"$scriptPath`"" -WindowStyle Normal
     Start-Sleep -Seconds 3
 }
 

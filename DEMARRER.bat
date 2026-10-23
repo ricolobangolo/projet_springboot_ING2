@@ -1,0 +1,325 @@
+@echo off
+rem ============================================================================
+rem  DEMARRER.bat - Verification et installation des dependances du projet
+rem  "Diner des philosophes en microservices" (Spring Boot / Java 21)
+rem
+rem  Usage :
+rem    DEMARRER.bat            menu interactif
+rem    DEMARRER.bat --check    verification seule (aucune installation)
+rem    DEMARRER.bat --test     compile et lance les tests
+rem    DEMARRER.bat --run      compile et demarre la plateforme locale
+rem    DEMARRER.bat --docker   affiche les instructions Docker
+rem ============================================================================
+
+setlocal EnableExtensions EnableDelayedExpansion
+chcp 65001 >nul
+cd /d "%~dp0"
+title Diner des Philosophes - Installation et demarrage
+
+rem --- Elevation : winget et les fonctionnalites Windows exigent l'admin.
+net session >nul 2>&1
+if errorlevel 1 (
+    echo.
+    echo   Droits administrateur necessaires pour installer les outils.
+    echo   Une fenetre UAC va s'ouvrir, acceptez-la.
+    echo.
+    powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -WorkingDirectory '%~dp0' -ArgumentList '%~1' -Verb RunAs"
+    exit /b
+)
+
+rem --- Couleurs ANSI (Windows 10/11) ---
+reg add HKCU\Console /v VirtualTerminalLevel /t REG_DWORD /d 1 /f >nul 2>&1
+for /f "usebackq delims=" %%a in (`powershell -NoProfile -Command "[char]27"`) do set "ESC=%%a"
+set "OK=!ESC![92m[OK]!ESC![0m"
+set "NO=!ESC![91m[MANQUANT]!ESC![0m"
+set "WARN=!ESC![93m[OPTIONNEL]!ESC![0m"
+set "INFO=!ESC![96m[INFO]!ESC![0m"
+set "TITLE=!ESC![1;36m"
+set "RESET=!ESC![0m"
+set "MISSING=0"
+set "FATAL=0"
+
+echo.
+echo  !TITLE!============================================================================!RESET!
+echo  !TITLE!   DINER DES PHILOSOPHES - Microservices Spring Boot (Java 21)              !RESET!
+echo  !TITLE!   Verification et installation automatique des dependances                 !RESET!
+echo  !TITLE!============================================================================!RESET!
+echo.
+
+call :check_windows
+call :check_winget
+if "!FATAL!"=="1" goto :summary
+
+call :check_java
+call :check_maven
+call :check_git
+call :check_python
+call :check_docker
+
+call :refresh_path
+call :detect_java_home
+
+echo.
+echo  !INFO! Verification finale des outils...
+call :verify_java
+call :verify_maven
+
+:summary
+echo.
+echo  !TITLE!--------------------------------------------------------------------------!RESET!
+if "!MISSING!"=="0" (
+    echo   !OK! Toutes les dependances obligatoires sont presentes.
+) else (
+    echo   !NO! !MISSING! dependance^(s^) obligatoire^(s^) manquante^(s^).
+    echo        Corrigez les erreurs ci-dessus puis relancez DEMARRER.bat.
+)
+echo  !TITLE!--------------------------------------------------------------------------!RESET!
+
+if /i "%~1"=="--check" goto :end
+if "!FATAL!"=="1" goto :end
+if "!MISSING!" NEQ "0" goto :end
+
+if /i "%~1"=="--test" goto :run_tests
+if /i "%~1"=="--run" goto :run_local
+if /i "%~1"=="--docker" goto :docker_help
+
+:menu
+echo.
+echo   Que voulez-vous faire ?
+echo.
+echo     [1] Compiler et lancer les tests          ^(mvn -B verify^)
+echo     [2] Compiler et demarrer la plateforme    ^(recommande^)
+echo     [3] Instructions Docker Desktop            ^(optionnel^)
+echo     [4] Quitter
+echo.
+set /p "CHOIX=   Votre choix [1-4] : "
+if "!CHOIX!"=="1" goto :run_tests
+if "!CHOIX!"=="2" goto :run_local
+if "!CHOIX!"=="3" goto :docker_help
+if "!CHOIX!"=="4" goto :end
+echo   Choix invalide.
+goto :menu
+
+rem ============================================================================
+rem  VERIFICATIONS
+rem ============================================================================
+
+:check_windows
+for /f "tokens=*" %%b in ('powershell -NoProfile -Command "[Environment]::OSVersion.Version.Build"') do set "WINBUILD=%%b"
+if !WINBUILD! LSS 19045 (
+    echo   !NO! Windows !WINBUILD! : Windows 10 22H2 ou Windows 11 est requis.
+    set "FATAL=1"
+) else (
+    echo   !OK! Windows build !WINBUILD!
+)
+exit /b
+
+:check_winget
+where winget >nul 2>&1
+if errorlevel 1 (
+    echo   !NO! winget introuvable : impossible d'installer automatiquement.
+    echo        Ouvrez le Microsoft Store et installez "App Installer".
+    start "" ms-windows-store://pdp/?ProductId=9NBLGGH4NNS1
+    set "FATAL=1"
+) else (
+    for /f "tokens=*" %%v in ('winget --version 2^>nul') do echo   !OK! winget %%v
+)
+exit /b
+
+:check_java
+where java >nul 2>&1
+if errorlevel 1 (
+    echo   !NO! Java 21+ absent
+    call :install_pkg EclipseAdoptium.Temurin.21.JDK "Java 21 (Temurin)"
+    exit /b
+)
+java -version 2>&1 | findstr /r /c:"version \"2[1-9]" /c:"version \"[3-9][0-9]" >nul
+if errorlevel 1 (
+    echo   !NO! Java 21+ requis ^(version trop ancienne^)
+    call :install_pkg EclipseAdoptium.Temurin.21.JDK "Java 21 (Temurin)"
+) else (
+    for /f "tokens=3" %%v in ('java -version 2^>^&1 ^| findstr /i "version"') do echo   !OK! Java %%~v
+)
+exit /b
+
+:check_maven
+where mvn >nul 2>&1
+if errorlevel 1 (
+    echo   !NO! Maven absent
+    call :install_pkg Apache.Maven "Apache Maven"
+) else (
+    for /f "tokens=3" %%v in ('mvn -v 2^>^&1 ^| findstr /i /c:"Apache Maven"') do echo   !OK! Maven %%v
+)
+exit /b
+
+:check_git
+where git >nul 2>&1
+if errorlevel 1 (
+    echo   !WARN! Git absent ^(recommande pour cloner/versionner^)
+    call :install_pkg Git.Git "Git"
+) else (
+    for /f "tokens=3" %%v in ('git --version') do echo   !OK! Git %%v
+)
+exit /b
+
+:check_python
+where python >nul 2>&1
+if errorlevel 1 (
+    where py >nul 2>&1
+    if errorlevel 1 (
+        echo   !WARN! Python absent ^(utile pour scripts/verify_devops.py^)
+        call :install_pkg Python.Python.3.12 "Python 3.12"
+    ) else (
+        for /f "tokens=2" %%v in ('py --version 2^>^&1') do echo   !OK! Python %%v ^(via py^)
+    )
+) else (
+    for /f "tokens=2" %%v in ('python --version 2^>^&1') do echo   !OK! Python %%v
+)
+exit /b
+
+:check_docker
+where docker >nul 2>&1
+if errorlevel 1 (
+    echo   !WARN! Docker Desktop absent ^(optionnel : mode distribue/ZooKeeper/Kafka^)
+    exit /b
+)
+docker version >nul 2>&1
+if errorlevel 1 (
+    echo   !WARN! Docker installe mais le demon ne repond pas ^(lancez Docker Desktop^)
+) else (
+    for /f "tokens=3" %%v in ('docker --version') do echo   !OK! Docker %%v
+)
+exit /b
+
+rem ============================================================================
+rem  INSTALLATION
+rem ============================================================================
+
+:install_pkg
+set "PKG=%~1"
+set "LABEL=%~2"
+echo        Installation de !LABEL! via winget...
+winget install --id !PKG! -e --source winget --accept-package-agreements --accept-source-agreements --silent
+if errorlevel 1 (
+    echo        !NO! Echec de l'installation de !LABEL!.
+    echo             Installation manuelle : https://winget.run/pkg/!PKG!
+    set /a MISSING+=1
+) else (
+    echo        !OK! !LABEL! installe.
+)
+exit /b
+
+:refresh_path
+for /f "usebackq delims=" %%p in (`powershell -NoProfile -Command "[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')"`) do set "PATH=%%p"
+exit /b
+
+:detect_java_home
+if defined JAVA_HOME exit /b
+for /d %%d in ("%ProgramFiles%\Eclipse Adoptium\jdk-21*") do if not defined JAVA_HOME set "JAVA_HOME=%%~fd"
+for /d %%d in ("%ProgramFiles%\Java\jdk-2*") do if not defined JAVA_HOME set "JAVA_HOME=%%~fd"
+if defined JAVA_HOME echo   !OK! JAVA_HOME=!JAVA_HOME!
+exit /b
+
+:verify_java
+where java >nul 2>&1
+if errorlevel 1 (
+    echo   !NO! java reste introuvable apres installation.
+    echo        Fermez ce fenetre, rouvrez-la et relancez DEMARRER.bat.
+    exit /b
+)
+java -version 2>&1 | findstr /r /c:"version \"2[1-9]" /c:"version \"[3-9][0-9]" >nul
+if errorlevel 1 (
+    echo   !NO! Java 21+ non detecte apres installation.
+    set /a MISSING+=1
+) else (
+    echo   !OK! Java 21+ operationnel.
+)
+exit /b
+
+:verify_maven
+where mvn >nul 2>&1
+if errorlevel 1 (
+    echo   !NO! mvn reste introuvable apres installation.
+    echo        Fermez ce fenetre, rouvrez-la et relancez DEMARRER.bat.
+    exit /b
+)
+call mvn -v >nul 2>&1
+if errorlevel 1 (
+    echo   !NO! Maven ne demarre pas ^(JAVA_HOME incorrect ?^).
+    set /a MISSING+=1
+) else (
+    echo   !OK! Maven operationnel.
+)
+exit /b
+
+rem ============================================================================
+rem  ACTIONS
+rem ============================================================================
+
+:run_tests
+echo.
+echo   !INFO! Compilation et tests de tous les modules...
+echo.
+call mvn -B verify
+if errorlevel 1 (
+    echo.
+    echo   !NO! Les tests ont echoue. Consultez le message ci-dessus.
+    goto :end
+)
+echo.
+echo   !OK! Build et tests termines avec succes.
+echo        Rapports : module\target\surefire-reports\
+goto :end
+
+:run_local
+echo.
+echo   !INFO! Compilation puis demarrage des services...
+echo        Une fenetre par service va s'ouvrir. C'est normal.
+echo.
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\run-local.ps1"
+if errorlevel 1 (
+    echo.
+    echo   !NO! Le demarrage a echoue. Verifiez que les ports 8081-8084 et 8091-8095 sont libres.
+    goto :end
+)
+echo.
+echo   !OK! Plateforme locale demarree.
+echo.
+echo        Tableau de bord : http://localhost:8081
+echo        Superviseur     : http://localhost:8082
+echo        Coordination    : http://localhost:8083
+echo        Graphe          : http://localhost:8084
+echo        Philosophes     : http://localhost:8091 a 8095
+echo.
+echo        Pour arreter : fermez les fenetres des services.
+echo.
+start "" http://localhost:8081
+goto :end
+
+:docker_help
+echo.
+echo   !TITLE! Docker Desktop - etapes!RESET!
+echo.
+echo     1. Installer Docker Desktop ^(Microsoft Store ou https://www.docker.com/products/docker-desktop/^)
+echo     2. Activer WSL2 si demande :
+echo          dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all
+echo          dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all
+echo          puis redemarrer le PC
+echo     3. Verifier : docker version
+echo     4. Lancer la plateforme complete :
+echo          docker compose up --build
+echo     5. Tableau de bord : http://localhost:8081
+echo     6. Arreter : docker compose down
+echo.
+echo     Docker n'est PAS necessaire pour compiler ni pour les 119 tests.
+echo     Il sert au deploiement distribue : ZooKeeper, Kafka, 5 philosophes, Master + 3 Workers.
+goto :end
+
+:end
+echo.
+if /i "%~1"=="--check"  exit /b 0
+if /i "%~1"=="--test"   exit /b 0
+if /i "%~1"=="--run"    exit /b 0
+if /i "%~1"=="--docker" exit /b 0
+pause
+exit /b 0

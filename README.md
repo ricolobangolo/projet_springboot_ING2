@@ -102,6 +102,23 @@ Points importants :
 
 ## 4. Démarrage rapide
 
+### Windows : un seul double-clic
+
+Sur un PC vierge, double-cliquez sur **`DEMARRER.bat`** (à la racine du projet) :
+
+- il vérifie Windows, winget, Java 21+, Maven, Git, Python et Docker ;
+- il **installe automatiquement** les outils obligatoires via `winget`
+  (Temurin 21, Maven… et Git par défaut) ;
+- il affiche le résultat clairement (`[OK]` / `[MANQUANT]`) puis propose un menu :
+  1. compiler et lancer les tests (`mvn -B verify`) ;
+  2. compiler et démarrer la plateforme locale (ouvre http://localhost:8081) ;
+  3. afficher les instructions Docker ;
+  4. quitter.
+
+Modes silencieux : `DEMARRER.bat --check` (vérification seule), `--test`,
+`--run`, `--docker`. Une élévation UAC est demandée uniquement pour l'installation
+des outils.
+
 ### Prérequis
 
 - JDK 21 ou plus récent (le projet compile en `--release 21`)
