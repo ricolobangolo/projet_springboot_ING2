@@ -311,6 +311,7 @@ Détails : [docs/tests.md](docs/tests.md).
 
 ```text
 .
+├─ DEMARRER.bat                 installation auto des dependances + menu Windows
 ├─ pom.xml                     reactor Maven
 ├─ dining-common/              domaine et protocoles partagés
 ├─ philosopher-service/        philosophes et stratégies

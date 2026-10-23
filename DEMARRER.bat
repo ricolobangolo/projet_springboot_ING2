@@ -38,6 +38,7 @@ set "TITLE=!ESC![1;36m"
 set "RESET=!ESC![0m"
 set "MISSING=0"
 set "FATAL=0"
+set "BAD=0"
 
 echo.
 echo  !TITLE!============================================================================!RESET!
@@ -97,6 +98,11 @@ if "!CHOIX!"=="1" goto :run_tests
 if "!CHOIX!"=="2" goto :run_local
 if "!CHOIX!"=="3" goto :docker_help
 if "!CHOIX!"=="4" goto :end
+set /a BAD+=1
+if !BAD! GEQ 5 (
+    echo   Aucune entree valide detectee : arret du script.
+    goto :end
+)
 echo   Choix invalide.
 goto :menu
 
@@ -105,6 +111,7 @@ rem  VERIFICATIONS
 rem ============================================================================
 
 :check_windows
+set "WINBUILD=0"
 for /f "tokens=*" %%b in ('powershell -NoProfile -Command "[Environment]::OSVersion.Version.Build"') do set "WINBUILD=%%b"
 if !WINBUILD! LSS 19045 (
     echo   !NO! Windows !WINBUILD! : Windows 10 22H2 ou Windows 11 est requis.
@@ -224,7 +231,7 @@ exit /b
 where java >nul 2>&1
 if errorlevel 1 (
     echo   !NO! java reste introuvable apres installation.
-    echo        Fermez ce fenetre, rouvrez-la et relancez DEMARRER.bat.
+    echo        Fermez cette fenetre, rouvrez-la et relancez DEMARRER.bat.
     exit /b
 )
 java -version 2>&1 | findstr /r /c:"version \"2[1-9]" /c:"version \"[3-9][0-9]" >nul
@@ -240,7 +247,7 @@ exit /b
 where mvn >nul 2>&1
 if errorlevel 1 (
     echo   !NO! mvn reste introuvable apres installation.
-    echo        Fermez ce fenetre, rouvrez-la et relancez DEMARRER.bat.
+    echo        Fermez cette fenetre, rouvrez-la et relancez DEMARRER.bat.
     exit /b
 )
 call mvn -v >nul 2>&1
