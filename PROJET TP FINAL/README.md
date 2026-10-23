@@ -9,6 +9,37 @@ chaîne CI/CD GitHub Actions.
 
 ---
 
+## Démarrage rapide
+
+**Prérequis** : Java 21+ et Maven 3.9+. Docker Desktop est optionnel (déploiement distribué).
+
+```bat
+mvn clean package          REM compiler + 119 tests
+DEMARRER.bat --run         REM compiler et lancer la plateforme locale
+DEMARRER.bat --test        REM compiler et lancer les tests uniquement
+```
+
+| Service | URL |
+|---|---|
+| Tableau de bord | http://localhost:8081 |
+| Superviseur | http://localhost:8082 |
+| Coordination | http://localhost:8083 |
+| Graphe (Master-Worker) | http://localhost:8084 |
+| Philosophes | http://localhost:8091 a 8095 |
+
+**Arrêter** : fermer les fenêtres des services, ou :
+```bat
+taskkill /F /IM java.exe
+```
+
+**Docker** (optionnel) :
+```bat
+docker compose up --build -d
+docker compose down
+```
+
+---
+
 ## 1. Objectifs couverts
 
 | Section du sujet | Implémentation |

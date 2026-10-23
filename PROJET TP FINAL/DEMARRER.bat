@@ -16,7 +16,10 @@ chcp 65001 >nul
 cd /d "%~dp0"
 title Diner des Philosophes - Installation et demarrage
 
-rem --- Elevation : winget et les fonctionnalites Windows exigent l'admin.
+rem --- Elevation : utile uniquement pour installer des outils via winget.
+rem     --run et --test n'ont pas besoin des droits administrateur.
+if /i "%~1"=="--run" goto :skip_elevation
+if /i "%~1"=="--test" goto :skip_elevation
 net session >nul 2>&1
 if errorlevel 1 (
     echo.
@@ -26,6 +29,8 @@ if errorlevel 1 (
     powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -WorkingDirectory '%~dp0' -ArgumentList '%~1' -Verb RunAs"
     exit /b
 )
+
+:skip_elevation
 
 rem --- Couleurs ANSI (Windows 10/11) ---
 reg add HKCU\Console /v VirtualTerminalLevel /t REG_DWORD /d 1 /f >nul 2>&1
@@ -124,10 +129,8 @@ exit /b
 :check_winget
 where winget >nul 2>&1
 if errorlevel 1 (
-    echo   !NO! winget introuvable : impossible d'installer automatiquement.
-    echo        Ouvrez le Microsoft Store et installez "App Installer".
-    start "" ms-windows-store://pdp/?ProductId=9NBLGGH4NNS1
-    set "FATAL=1"
+    echo   !WARN! winget introuvable : installation automatique indisponible.
+    echo        Installez manuellement les outils manquants, ou "App Installer" depuis le Store.
 ) else (
     for /f "tokens=*" %%v in ('winget --version 2^>nul') do echo   !OK! winget %%v
 )
@@ -205,6 +208,13 @@ rem ============================================================================
 :install_pkg
 set "PKG=%~1"
 set "LABEL=%~2"
+where winget >nul 2>&1
+if errorlevel 1 (
+    echo        !NO! winget absent : installez !LABEL! manuellement.
+    echo             https://winget.run/pkg/!PKG!
+    set /a MISSING+=1
+    exit /b
+)
 echo        Installation de !LABEL! via winget...
 winget install --id !PKG! -e --source winget --accept-package-agreements --accept-source-agreements --silent
 if errorlevel 1 (

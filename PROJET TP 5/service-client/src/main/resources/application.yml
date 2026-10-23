@@ -1,0 +1,14 @@
+server:
+  port: ${SERVER_PORT:8081}
+
+spring:
+  application:
+    name: service-client
+
+client:
+  # 0 = service normal ; 10000 = service lent (section 8 du TP).
+  slow-delay-ms: ${CLIENT_DELAY_MS:0}
+
+logging:
+  level:
+    com.example.client: INFO
