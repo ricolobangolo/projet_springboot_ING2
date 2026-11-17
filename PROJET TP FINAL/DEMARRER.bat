@@ -8,6 +8,7 @@ rem    DEMARRER.bat            menu interactif
 rem    DEMARRER.bat --check    verification seule (aucune installation)
 rem    DEMARRER.bat --test     compile et lance les tests
 rem    DEMARRER.bat --run      compile et demarre la plateforme locale
+rem    DEMARRER.bat --stop     arrete les services locaux
 rem    DEMARRER.bat --docker   affiche les instructions Docker
 rem ============================================================================
 
@@ -17,16 +18,23 @@ cd /d "%~dp0"
 title Diner des Philosophes - Installation et demarrage
 
 rem --- Elevation : utile uniquement pour installer des outils via winget.
-rem     --run et --test n'ont pas besoin des droits administrateur.
+rem     --run, --test, --check, --stop et --docker n'ont pas besoin des droits administrateur.
 if /i "%~1"=="--run" goto :skip_elevation
 if /i "%~1"=="--test" goto :skip_elevation
+if /i "%~1"=="--check" goto :skip_elevation
+if /i "%~1"=="--docker" goto :skip_elevation
+if /i "%~1"=="--stop" goto :skip_elevation
 net session >nul 2>&1
 if errorlevel 1 (
     echo.
     echo   Droits administrateur necessaires pour installer les outils.
     echo   Une fenetre UAC va s'ouvrir, acceptez-la.
     echo.
-    powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -WorkingDirectory '%~dp0' -ArgumentList '%~1' -Verb RunAs"
+    if "%~1"=="" (
+        powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -WorkingDirectory '%~dp0' -Verb RunAs"
+    ) else (
+        powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -WorkingDirectory '%~dp0' -ArgumentList '%~1' -Verb RunAs"
+    )
     exit /b
 )
 
@@ -44,6 +52,10 @@ set "RESET=!ESC![0m"
 set "MISSING=0"
 set "FATAL=0"
 set "BAD=0"
+set "EXIT_CODE=0"
+
+rem --- Arret des services : aucune dependance necessaire.
+if /i "%~1"=="--stop" goto :stop
 
 echo.
 echo  !TITLE!============================================================================!RESET!
@@ -81,6 +93,8 @@ if "!MISSING!"=="0" (
 )
 echo  !TITLE!--------------------------------------------------------------------------!RESET!
 
+if "!FATAL!"=="1" set "EXIT_CODE=1"
+if "!MISSING!" NEQ "0" set "EXIT_CODE=1"
 if /i "%~1"=="--check" goto :end
 if "!FATAL!"=="1" goto :end
 if "!MISSING!" NEQ "0" goto :end
@@ -231,10 +245,42 @@ for /f "usebackq delims=" %%p in (`powershell -NoProfile -Command "[Environment]
 exit /b
 
 :detect_java_home
-if defined JAVA_HOME exit /b
-for /d %%d in ("%ProgramFiles%\Eclipse Adoptium\jdk-21*") do if not defined JAVA_HOME set "JAVA_HOME=%%~fd"
-for /d %%d in ("%ProgramFiles%\Java\jdk-2*") do if not defined JAVA_HOME set "JAVA_HOME=%%~fd"
-if defined JAVA_HOME echo   !OK! JAVA_HOME=!JAVA_HOME!
+set "JDK_OK="
+if defined JAVA_HOME if exist "%JAVA_HOME%\bin\java.exe" (
+    "%JAVA_HOME%\bin\java.exe" -version 2>&1 | findstr /r /c:"version \"2[1-9]" /c:"version \"[3-9][0-9]" >nul
+    if not errorlevel 1 set "JDK_OK=%JAVA_HOME%"
+)
+if not defined JDK_OK (
+    for /f "delims=" %%j in ('where java 2^>nul') do if not defined JDK_OK call :try_jdk "%%~dpj.."
+)
+if not defined JDK_OK (
+    for /d %%d in ("%ProgramFiles%\Eclipse Adoptium\jdk-*") do if not defined JDK_OK call :try_jdk "%%~fd"
+)
+if not defined JDK_OK (
+    for /d %%d in ("%ProgramFiles%\Java\jdk-*") do if not defined JDK_OK call :try_jdk "%%~fd"
+)
+if not defined JDK_OK (
+    for /d %%d in ("%ProgramFiles%\Microsoft\jdk-*") do if not defined JDK_OK call :try_jdk "%%~fd"
+)
+if defined JDK_OK (
+    set "JAVA_HOME=!JDK_OK!"
+    set "PATH=!JDK_OK!\bin;!PATH!"
+    echo   !OK! JAVA_HOME=!JDK_OK!
+) else (
+    set "JAVA_HOME="
+    echo   !WARN! Aucun JDK 21+ detecte ^(JAVA_HOME invalide ignore^).
+)
+exit /b
+
+:try_jdk
+if defined JDK_OK exit /b
+set "JDK_CAND="
+for %%x in ("%~1") do set "JDK_CAND=%%~fx"
+if not defined JDK_CAND exit /b
+if not exist "%JDK_CAND%\bin\java.exe" exit /b
+"%JDK_CAND%\bin\java.exe" -version 2>&1 | findstr /r /c:"version \"2[1-9]" /c:"version \"[3-9][0-9]" >nul
+if errorlevel 1 exit /b
+set "JDK_OK=%JDK_CAND%"
 exit /b
 
 :verify_java
@@ -281,6 +327,7 @@ call mvn -B verify
 if errorlevel 1 (
     echo.
     echo   !NO! Les tests ont echoue. Consultez le message ci-dessus.
+    set "EXIT_CODE=1"
     goto :end
 )
 echo.
@@ -297,6 +344,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\run-local.ps1"
 if errorlevel 1 (
     echo.
     echo   !NO! Le demarrage a echoue. Verifiez que les ports 8081-8084 et 8091-8095 sont libres.
+    set "EXIT_CODE=1"
     goto :end
 )
 echo.
@@ -308,7 +356,7 @@ echo        Coordination    : http://localhost:8083
 echo        Graphe          : http://localhost:8084
 echo        Philosophes     : http://localhost:8091 a 8095
 echo.
-echo        Pour arreter : fermez les fenetres des services.
+echo        Pour arreter : DEMARRER.bat --stop  (ou fermez les fenetres).
 echo.
 start "" http://localhost:8081
 goto :end
@@ -332,11 +380,20 @@ echo     Docker n'est PAS necessaire pour compiler ni pour les 119 tests.
 echo     Il sert au deploiement distribue : ZooKeeper, Kafka, 5 philosophes, Master + 3 Workers.
 goto :end
 
+:stop
+echo.
+echo   !INFO! Arret des services locaux...
+powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'java.exe' -and ($_.CommandLine -like '*monitor-service-1.0.0.jar*' -or $_.CommandLine -like '*supervisor-service-1.0.0.jar*' -or $_.CommandLine -like '*coordination-service-1.0.0.jar*' -or $_.CommandLine -like '*graph-service-1.0.0.jar*' -or $_.CommandLine -like '*philosopher-service-1.0.0.jar*') } | ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop } catch {} }"
+powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'powershell.exe' -and $_.ProcessId -ne $PID -and $_.CommandLine -like '*dining-local-*.ps1*' } | ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop } catch {} }"
+echo   !OK! Services locaux arretes.
+goto :end
+
 :end
 echo.
-if /i "%~1"=="--check"  exit /b 0
-if /i "%~1"=="--test"   exit /b 0
-if /i "%~1"=="--run"    exit /b 0
+if /i "%~1"=="--check"  exit /b !EXIT_CODE!
+if /i "%~1"=="--test"   exit /b !EXIT_CODE!
+if /i "%~1"=="--run"    exit /b !EXIT_CODE!
+if /i "%~1"=="--stop"   exit /b 0
 if /i "%~1"=="--docker" exit /b 0
 pause
-exit /b 0
+exit /b !EXIT_CODE!

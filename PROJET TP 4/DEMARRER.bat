@@ -18,6 +18,7 @@ echo.
 
 if /i "%~1"=="--stop" goto :stop
 
+call :detect_java_home
 call :check_java
 call :check_maven
 call :summary
@@ -94,6 +95,7 @@ if errorlevel 1 (
     echo [MANQUANT] Java 21+.
     call :install_pkg EclipseAdoptium.Temurin.21.JDK "Java 21 (Temurin)"
     call :refresh_path
+    call :detect_java_home
     where java >nul 2>&1
     if errorlevel 1 (
         echo [ERREUR] Java reste introuvable. Fermez cette fenetre, rouvrez-la puis relancez.
@@ -106,6 +108,7 @@ if errorlevel 1 (
     echo [MANQUANT] Java 21+ ^(version installee trop ancienne^).
     call :install_pkg EclipseAdoptium.Temurin.21.JDK "Java 21 (Temurin)"
     call :refresh_path
+    call :detect_java_home
 )
 echo [OK] Java operationnel.
 exit /b
@@ -155,6 +158,44 @@ exit /b
 for /f "usebackq delims=" %%p in (`powershell -NoProfile -Command "[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')"`) do set "PATH=%%p"
 exit /b
 
+rem Choisit un JDK 21+ valide et l'exporte dans JAVA_HOME pour Maven.
+rem Corrige le cas ou JAVA_HOME pointe vers un dossier inexistant ou trop ancien.
+:detect_java_home
+set "JDK_OK="
+if defined JAVA_HOME if exist "%JAVA_HOME%\bin\java.exe" (
+    "%JAVA_HOME%\bin\java.exe" -version 2>&1 | findstr /r /c:"version \"2[1-9]" /c:"version \"[3-9][0-9]" >nul
+    if not errorlevel 1 set "JDK_OK=%JAVA_HOME%"
+)
+if not defined JDK_OK (
+    for /f "delims=" %%j in ('where java 2^>nul') do if not defined JDK_OK call :try_jdk "%%~dpj.."
+)
+if not defined JDK_OK (
+    for /d %%d in ("%ProgramFiles%\Eclipse Adoptium\jdk-*") do if not defined JDK_OK call :try_jdk "%%~fd"
+)
+if not defined JDK_OK (
+    for /d %%d in ("%ProgramFiles%\Java\jdk-*") do if not defined JDK_OK call :try_jdk "%%~fd"
+)
+if not defined JDK_OK (
+    for /d %%d in ("%ProgramFiles%\Microsoft\jdk-*") do if not defined JDK_OK call :try_jdk "%%~fd"
+)
+if defined JDK_OK (
+    set "JAVA_HOME=!JDK_OK!"
+    set "PATH=!JDK_OK!\bin;!PATH!"
+    echo [OK] JDK utilise : !JDK_OK!
+)
+exit /b
+
+:try_jdk
+if defined JDK_OK exit /b
+set "JDK_CAND="
+for %%x in ("%~1") do set "JDK_CAND=%%~fx"
+if not defined JDK_CAND exit /b
+if not exist "%JDK_CAND%\bin\java.exe" exit /b
+"%JDK_CAND%\bin\java.exe" -version 2>&1 | findstr /r /c:"version \"2[1-9]" /c:"version \"[3-9][0-9]" >nul
+if errorlevel 1 exit /b
+set "JDK_OK=%JDK_CAND%"
+exit /b
+
 :require_port
 netstat -ano | findstr /r /c:":%~1 .*LISTENING" >nul 2>&1
 if not errorlevel 1 (
@@ -180,13 +221,16 @@ exit /b
 
 :stop
 echo [INFO] Arret des processus Eureka...
-powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*eureka-service-1.0.0.jar*' -or $_.CommandLine -like '*eureka-client-1.0.0.jar*' } | ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop } catch {} }"
+powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'java.exe' -and ($_.CommandLine -like '*eureka-service-1.0.0.jar*' -or $_.CommandLine -like '*eureka-client-1.0.0.jar*') } | ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop } catch {} }"
 echo [OK] Registre et client arretes.
 goto :end
 
 :fail
 echo.
 echo [ECHEC] Corrigez le probleme ci-dessus puis relancez DEMARRER.bat.
+if /i "%~1"=="--check" exit /b 1
+if /i "%~1"=="--test" exit /b 1
+if /i "%~1"=="--no-pause" exit /b 1
 pause
 exit /b 1
 
