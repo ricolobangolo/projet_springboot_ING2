@@ -73,8 +73,10 @@ Arrête la boucle. Idempotent. Retourne le statut complet.
 
 ### `POST /api/philosopher/mode?mode=TOKEN`
 
-Change de stratégie à chaud. Valeurs : `NAIVE`, `SUPERVISED`, `TOKEN`, `ZOOKEEPER`.
-Le changement est effectif au cycle suivant.
+Change de stratégie à chaud. Valeurs : `NAIVE`, `SUPERVISED_NAIVE`, `SUPERVISED`,
+`TOKEN`, `ZOOKEEPER`. `SUPERVISED_NAIVE` reproduit la section 2 du sujet en acquérant
+les fourchettes une par une, avec un risque d'interblocage. `SUPERVISED` demande les deux
+fourchettes atomiquement. Le changement est effectif au cycle suivant.
 
 ```powershell
 Invoke-RestMethod -Method Post "http://localhost:8090/api/philosopher/mode?mode=ZOOKEEPER"

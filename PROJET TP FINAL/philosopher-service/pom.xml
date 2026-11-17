@@ -13,7 +13,8 @@
     <artifactId>philosopher-service</artifactId>
     <name>philosopher-service</name>
     <description>
-        Microservice philosophe. Supporte quatre modes de repas : NAIVE (aucune ressource partagee),
+        Microservice philosophe. Supporte cinq modes : NAIVE (aucune ressource partagee),
+        SUPERVISED_NAIVE (acquisition sequentielle reproduisant l'interblocage de la section 2),
         SUPERVISED (superviseur de fourchettes), TOKEN (protocole distribue a jetons) et
         ZOOKEEPER (verrou distribue via le service de coordination).
     </description>
@@ -55,6 +56,11 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.awaitility</groupId>
+            <artifactId>awaitility</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

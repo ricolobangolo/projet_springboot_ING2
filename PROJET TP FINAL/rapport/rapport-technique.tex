@@ -57,7 +57,7 @@ du dîner des philosophes, puis une architecture Master--Worker de calcul distri
 un graphe. Trois familles de solutions sont comparées : la supervision centralisée
 (naïve puis verrouillée), un protocole pair à pair à jetons fondé sur une horloge de
 Lamport, et des verrous distribués Apache Curator/ZooKeeper. Le système est validé par
-119 tests, dont un test de concurrence qui a révélé puis permis de corriger une course
+125 tests, dont un test de concurrence qui a révélé puis permis de corriger une course
 critique dans le protocole. Il est conteneurisé, orchestré avec Kubernetes et intégré
 dans une chaîne CI/CD GitHub Actions.
 \end{abstract}
@@ -102,7 +102,7 @@ Le projet est un reactor Maven de six modules :
 Module & Rôle \\
 \midrule
 \texttt{dining-common} & contrats, domaine, horloge de Lamport, DTO \\
-\texttt{philosopher-service} & boucle de vie et quatre stratégies \\
+\texttt{philosopher-service} & boucle de vie et cinq stratégies \\
 \texttt{monitor-service} & événements, reconstruction, conflits, SSE \\
 \texttt{supervisor-service} & registre de fourchettes, course, verrou \\
 \texttt{coordination-service} & verrous distribués (local / ZooKeeper) \\
@@ -226,12 +226,15 @@ Libération abusive & pas de contrôle de propriétaire & vérification du déte
 \end{tabular}
 \end{center}
 
-\paragraph{Remarque sur le protocole en deux étapes.}
-Le sujet décrit un philosophe qui consulte le superviseur, demande une première
-fourchette, puis recommence pour la seconde. L'API permet ces deux étapes
-(\texttt{GET /api/forks/\{id\}} puis \texttt{POST /api/forks/acquire}). Le mode
-\texttt{SUPERVISED} demande les deux fourchettes en un seul appel : ce choix évite
-l'attente circulaire et isole la faille de concurrence visée par la section 3.1.
+\paragraph{Superviseur naïf de la section 2.}
+Le mode \texttt{SUPERVISED\_NAIVE} reproduit explicitement le scénario demandé :
+chaque philosophe acquiert sa première fourchette par un appel HTTP, puis demande
+la seconde dans un autre appel. En cas de refus, il conserve la première ; P1 peut
+donc tenir F1 pendant que P2 tient F2 et attendre chacun l'autre. Le mode est opt-in.
+Les tests \texttt{NaiveSupervisedStrategyTest} et
+\texttt{ForkRegistryTest.naiveSingleForkAcquisitionCanDeadlock} couvrent ce cas.
+Le mode \texttt{SUPERVISED}, lui, demande les deux fourchettes en un seul appel,
+tout-ou-rien, comme variante corrigée des sections 3.1/3.2.
 
 %=====================================================================
 \section{Protocole distribué à jetons}
@@ -356,21 +359,25 @@ utilisée par les tests demandés.
 Module & Tests \\
 \midrule
 \texttt{dining-common} & 10 \\
-\texttt{philosopher-service} & 20 \\
+\texttt{philosopher-service} & 25 \\
 \texttt{monitor-service} & 15 \\
-\texttt{supervisor-service} & 12 \\
+\texttt{supervisor-service} & 13 \\
 \texttt{coordination-service} & 13 \\
 \texttt{graph-service} & 49 \\
 \midrule
-Total & \textbf{119} \\
+Total & \textbf{125} \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-Tous les tests passent. Le test Docker ajoute un test (120 au total) et vérifie
+Tous les tests par défaut passent. Le test Docker ajoute un test (126 au total) et vérifie
 l'acquisition et la libération réelles avec ZooKeeper. Le même contrat est couvert
 sans Docker par \texttt{Zookeeper\-LockManagerTest}, qui démarre un serveur ZooKeeper
 en mémoire avec \texttt{curator-test}.
+
+Un test supplémentaire, exclu de la suite par défaut, démarre trois instances Spring Boot
+sur des ports libres et vérifie la diffusion des demandes, le transfert des jetons et les
+événements reçus par un moniteur HTTP local. Il est tagué \texttt{integration-http}.
 
 \subsection{Propriétés vérifiées}
 
@@ -572,7 +579,7 @@ Le projet couvre l'ensemble du sujet. Il montre concrètement la faille d'un sup
 naïf et la corrige par une section critique verrouillée ; il conçoit un protocole distribué
 à jetons complet, avec horloge logique, ordre total, préemption, retransmission et gestion
 des pannes ; il compare cette solution à ZooKeeper via un contrat commun ; il valide les
-propriétés par 119 tests, dont un test de concurrence qui a révélé puis permis de corriger
+propriétés par 125 tests, dont un test de concurrence qui a révélé puis permis de corriger
 un bug réel ; il étend l'architecture en Master--Worker pour le degré et l'accessibilité ;
 il fournit enfin une chaîne DevOps complète.
 
@@ -590,7 +597,10 @@ mvn -B clean verify
 .\scripts\run-local.ps1
 docker compose up --build
 kubectl apply -k k8s/
-mvn -B test -Dexcluded.groups=integration-desactivee
+mvn -B test -Dexcluded.groups=integration-http
+mvn -B -pl philosopher-service -am -Dtest=PhilosopherHttpIntegrationTest `
+  -Dsurefire.failIfNoSpecifiedTests=false -Dgroups=integration-http `
+  -Dexcluded.groups=docker test
 \end{lstlisting}
 
 \section{Ports}

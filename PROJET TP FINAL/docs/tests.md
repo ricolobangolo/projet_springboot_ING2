@@ -1,7 +1,8 @@
 # Stratégie de tests et résultats
 
-Le projet compte **119 tests exécutés par défaut** (120 avec le test Docker) répartis
-sur les six modules. L'objectif n'est pas d'atteindre un pourcentage de couverture
+Le projet compte **125 tests exécutés par défaut** (126 avec le test Docker) répartis
+sur les six modules. Un test HTTP multi-instances supplémentaire est disponible sous le
+tag `integration-http` et s'exécute séparément. L'objectif n'est pas d'atteindre un pourcentage de couverture
 artificiel, mais de vérifier les propriétés qui comptent :
 
 - l'**exclusion mutuelle** (une fourchette n'est jamais utilisée deux fois) ;
@@ -33,14 +34,20 @@ mvn -B -pl philosopher-service -am test
 # Une classe
 mvn -B -pl philosopher-service -am -Dtest=TokenNetworkConcurrencyTest test
 
-# Inclure les tests marqués "docker" (Testcontainers)
-mvn -B test -Dexcluded.groups=integration-desactivee
+# Inclure les tests marqués "docker" (Testcontainers), sans lancer le test multi-HTTP
+mvn -B test -Dexcluded.groups=integration-http
 # ou
 .\scripts\test-docker.ps1
+
+# Test HTTP de trois microservices philosophes réels (ports éphémères)
+mvn -B -pl philosopher-service -am -Dtest=PhilosopherHttpIntegrationTest `
+  -Dsurefire.failIfNoSpecifiedTests=false -Dgroups=integration-http `
+  -Dexcluded.groups=docker test
 ```
 
-Le paramètre `excluded.groups` est défini dans le `pom.xml` racine à `docker`. Le job CI
-`integration-docker` le neutralise.
+Le paramètre `excluded.groups` est défini dans le `pom.xml` racine à
+`docker,integration-http`. Le job CI n'exécute donc pas le test HTTP multi-contextes dans
+la suite parallèle ordinaire ; il est lancé séparément avec les paramètres ci-dessus.
 
 > **Important** : utilisez toujours `-pl <module> -am`. Sans `-am`, Maven ne construit
 > pas `dining-common`, et le module échoue sur une dépendance non résolue.
@@ -52,15 +59,16 @@ Le paramètre `excluded.groups` est défini dans le `pom.xml` racine à `docker`
 | Module | Tests | Classes |
 |---|---:|---|
 | `dining-common` | 10 | `LamportClockTest` (4), `ForkRequestQueueTest` (4), `GraphPayloadTest` (2) |
-| `philosopher-service` | 20 | `TokenProtocolTest` (6), `PhilosopherControllerTest` (5), `PhilosopherAgentTest` (3), `SupervisedStrategyTest` (3), `ZookeeperStrategyTest` (2), `TokenNetworkConcurrencyTest` (1) |
+| `philosopher-service` | 25 | `TokenProtocolTest` (6), `PhilosopherControllerTest` (5), `PhilosopherAgentTest` (3), `NaiveSupervisedStrategyTest` (5), `SupervisedStrategyTest` (3), `ZookeeperStrategyTest` (2), `TokenNetworkConcurrencyTest` (1) |
 | `monitor-service` | 15 | `DashboardServiceTest` (5), `MonitorControllerTest` (5), `EventStoreTest` (4), `MonitorSseIntegrationTest` (1) |
-| `supervisor-service` | 12 | `ForkRegistryTest` (7), `SupervisorControllerTest` (5) |
+| `supervisor-service` | 13 | `ForkRegistryTest` (8), `SupervisorControllerTest` (5) |
 | `coordination-service` | 13 | `LocalLockManagerTest` (6), `LockControllerTest` (4), `ZookeeperLockManagerTest` (3) |
 | `graph-service` | 49 | `GraphPartitionerTest` (11), `MasterServiceTest` (11), `MasterControllerTest` (8), `WorkerServiceTest` (8), `GraphGeneratorTest` (6), `HttpWorkerTransportTest` (5) |
-| **Total** | **119** | |
+| **Total** | **125** | |
 
 Le test `ZookeeperLockManagerDockerTest` ajoute **1 test** lorsqu'il est activé,
-soit **120** avec Docker.
+soit **126** avec Docker. `PhilosopherHttpIntegrationTest` est exclu par défaut et
+ajouté à part lors de son exécution dédiée.
 
 ---
 
@@ -88,6 +96,7 @@ soit **120** avec Docker.
 | `acquiresFreeFork` | allocation nominale |
 | `lockedModeDeniesTakenFork` | refus si la fourchette est déjà prise |
 | `acquireBothIsAllOrNothing` | les deux fourchettes sont obtenues ou aucune |
+| `naiveSingleForkAcquisitionCanDeadlock` | §2 : P1 tient F1, P2 tient F2, chacun attend l'autre |
 | `cannotReleaseForkOfAnother` | un philosophe ne peut pas libérer la fourchette d'autrui |
 | `lockedModeIsAtomic` | aucune double attribution en mode verrouillé |
 | `unsafeModeAllowsDoubleAllocation` | la course est bien reproduite en mode non verrouillé |
@@ -123,6 +132,8 @@ soit **120** avec Docker.
 | `switchesMode` | changement de stratégie à chaud |
 | `grantedBySupervisor` / `deniedBySupervisor` | mode `SUPERVISED` |
 | `supervisorFailureIsHandled` | superviseur indisponible → refus propre |
+| `acquiresForksOneByOne` / `keepsFirstForkWhenSecondDenied` | `SUPERVISED_NAIVE` : deux appels et conservation de la première fourchette |
+| `releasesForksOneByOne` / `supervisorFailureIsHandled` | libération séquentielle et panne tolérée en mode naïf |
 | `acquiresAndReleasesLeases` | mode `ZOOKEEPER` avec baux |
 | `releasesFirstLeaseWhenSecondIsDenied` | pas de fuite de verrou |
 | `exposesStatus`, `startsAndStops`, `switchesMode`, `rejectsUnknownMode`, `exposesConfiguration` | API de pilotage |
@@ -244,6 +255,7 @@ représentatif du comportement réseau, sans dépendance externe.
 | `MonitorControllerTest` | `@SpringBootTest` + `MockMvc` construit sur le contexte web |
 | `MonitorSseIntegrationTest` | abonnement SSE réel et réception d'un événement |
 | `PhilosopherControllerTest` | contexte Spring complet, agent démarré/arrêté |
+| `PhilosopherHttpIntegrationTest` | trois contextes Spring sur ports distincts, diffusion/transfert de jetons HTTP et événements vers un moniteur HTTP stub |
 | `MasterControllerTest` | contexte graph, transport in-process |
 | `SupervisorControllerTest` | contexte superviseur, scénario de course |
 | `LockControllerTest` | contexte coordination, backend local |
@@ -290,9 +302,9 @@ déploiement, pas la logique applicative déjà couverte en mémoire.
 [INFO] Reactor Summary:
 [INFO] Dining Philosophers Microservices ......... SUCCESS
 [INFO] dining-common ............................. SUCCESS (10 tests)
-[INFO] philosopher-service ....................... SUCCESS (20 tests)
+[INFO] philosopher-service ....................... SUCCESS (25 tests)
 [INFO] monitor-service ........................... SUCCESS (15 tests)
-[INFO] supervisor-service ........................ SUCCESS (12 tests)
+[INFO] supervisor-service ........................ SUCCESS (13 tests)
 [INFO] coordination-service ...................... SUCCESS (13 tests)
 [INFO] graph-service ............................. SUCCESS (49 tests)
 [INFO] BUILD SUCCESS

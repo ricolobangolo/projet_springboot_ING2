@@ -474,7 +474,7 @@ Le projet **n'est pas prêt pour la production** en l'état. Avant un déploieme
 ```text
 code
  │
- ├─ mvn verify ───────────────► tests (119) + jars
+ ├─ mvn verify ───────────────► tests (125) + jars
  │
  ├─ docker build (MODULE) ────► 5 images
  │

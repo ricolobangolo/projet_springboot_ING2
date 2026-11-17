@@ -41,7 +41,8 @@
         <resilience4j.version>2.4.0</resilience4j.version>
 
         <!-- Les tests annotes @Tag("docker") necessitent Docker/Testcontainers. -->
-        <excluded.groups>docker</excluded.groups>
+        <!-- Les tests @Tag("integration-http") demarrent plusieurs services HTTP et sont executes a part. -->
+        <excluded.groups>docker,integration-http</excluded.groups>
     </properties>
 
     <dependencyManagement>

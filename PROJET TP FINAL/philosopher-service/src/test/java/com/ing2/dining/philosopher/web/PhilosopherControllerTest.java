@@ -85,6 +85,10 @@ class PhilosopherControllerTest {
         mockMvc.perform(post("/api/philosopher/mode").param("mode", "SUPERVISED"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.mode", is("SUPERVISED")));
+
+        mockMvc.perform(post("/api/philosopher/mode").param("mode", "SUPERVISED_NAIVE"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode", is("SUPERVISED_NAIVE")));
     }
 
     @Test

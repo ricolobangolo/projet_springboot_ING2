@@ -14,7 +14,7 @@ Projet pédagogique – Master Informatique
 |---|---|
 | Stack | Java 21, Spring Boot 4.1.1, Maven multi-module |
 | Modules | 6 (`dining-common` + 5 services) |
-| Tests | 119 tests locaux, 1 test Docker/Testcontainers optionnel |
+| Tests | 125 tests locaux, 1 test HTTP multi-instances et 1 test Docker optionnels |
 | Déploiement | Docker Compose, Kubernetes, GitHub Actions |
 | Dépôt | code source, scripts, manifests et documentation |
 
@@ -36,7 +36,7 @@ Le projet étend ensuite ces services avec une architecture **Master-Worker** po
 calculer le degré des nœuds d'un grand graphe et résoudre le problème d'accessibilité par
 un BFS distribué, avec tolérance aux pannes et repli local.
 
-L'ensemble est testé (119 tests), conteneurisé, orchestré et intégré dans une chaîne CI/CD.
+L'ensemble est testé (125 tests par défaut), conteneurisé, orchestré et intégré dans une chaîne CI/CD.
 
 ---
 
@@ -112,7 +112,7 @@ Le tableau ci-dessous relie chaque section du sujet à une implémentation concr
 | 3.2 | Avec verrou | `ReentrantLock` équitable | `lockedModeIsAtomic` |
 | 3.3 | Protocole à jetons | `TokenProtocol` | `TokenProtocolTest`, `TokenNetworkConcurrencyTest` |
 | 3.4 | ZooKeeper | `coordination-service`, Curator | `ZookeeperLockManagerTest`, test Docker |
-| 4 | Tests unitaires/intégration/concurrence/panne | 119 tests | `docs/tests.md` |
+| 4 | Tests unitaires/intégration/concurrence/panne | 125 tests, plus un test HTTP multi-instances à part | `docs/tests.md` |
 | 4.5 | Analyse des résultats, limites | ce rapport + `docs/tests.md` | section 8 |
 | 5.1 | Architecture Master-Worker | `graph-service` | `MasterServiceTest` |
 | 5.2 | Partitionnement | `GraphPartitioner` (RANGE, ROUND_ROBIN, HASH) | `GraphPartitionerTest` |
@@ -125,21 +125,18 @@ Le tableau ci-dessous relie chaque section du sujet à une implémentation concr
 | 6 | Docker, Kafka, K8s, CI/CD, supervision | `Dockerfile`, Compose, `k8s/`, workflow | section 10 |
 | 7 | Livrables | code, rapport, tests | ce dépôt |
 
-### 2.1 Écart assumé sur la section 2
+### 2.1 Superviseur naïf de la section 2
 
-Le sujet décrit un philosophe qui **consulte** le superviseur, demande une première
-fourchette, puis recommence pour la seconde. L'API du superviseur permet ces deux
-étapes :
+Le mode `SUPERVISED_NAIVE` reproduit explicitement le scénario demandé : chaque
+philosophe acquiert sa première fourchette par un appel HTTP, puis demande la seconde
+dans un autre appel. En cas de refus, il conserve la première fourchette ; P1 peut donc
+tenir F1 pendant que P2 tient F2, chacun attendant l'autre. Cette variante est opt-in,
+afin de garder le mode `SUPERVISED` atomique pour les démonstrations sans interblocage.
+`NaiveSupervisedStrategyTest` vérifie la séquence des requêtes, et
+`ForkRegistryTest.naiveSingleForkAcquisitionCanDeadlock` établit le cycle d'attente.
 
-- `GET /api/forks/{id}` pour connaître la disponibilité ;
-- `POST /api/forks/acquire` avec une ou deux fourchettes pour réserver.
-
-Le mode `SUPERVISED` du philosophe demande les deux fourchettes en **un seul appel**.
-Ce choix est délibéré : il évite l'attente circulaire (hold-and-wait) et isole la faille
-visée par la section 3.1, à savoir la course entre vérification et réservation. La
-variante en deux appels reste représentable avec l'API ; elle n'est pas le chemin par
-défaut car elle rendrait les tests de concurrence dépendants d'un interblocage difficile
-à borner.
+Le mode `SUPERVISED` demande toujours les deux fourchettes en un seul appel : il s'agit
+de la variante corrigée, tout-ou-rien, des sections 3.1/3.2.
 
 Le superviseur ne décide jamais si un philosophe « peut manger » et ne suit pas l'état
 des repas : il ne gère que la propriété des fourchettes. C'est conforme à la consigne.
@@ -152,7 +149,7 @@ des repas : il ne gère que la propriété des fourchettes. C'est conforme à la
 
 ```text
 dining-common          contrats, domaine, horloge, DTO
-philosopher-service    boucle de vie + 4 stratégies
+philosopher-service    boucle de vie + 5 stratégies
 monitor-service        événements, reconstruction, conflits, SSE
 supervisor-service     registre de fourchettes, course, verrou
 coordination-service   verrous distribués (local / ZooKeeper)
@@ -169,7 +166,7 @@ dépend d'aucun service. Les cinq services sont déployables indépendamment.
 | Microservices | les cinq services | processus, déploiement et pannes indépendants |
 | API REST | toutes les interactions | simplicité, observabilité, Testcontainers |
 | Événements asynchrones | HTTP + Kafka optionnel | découplage de l'observation |
-| Stratégie | `EatingStrategy` | quatre modes interchangeables |
+| Stratégie | `EatingStrategy` | cinq modes interchangeables |
 | Maître-ouvrier | `graph-service` | parallélisation et tolérance aux pannes |
 | Backend interchangeable | coordination | local pour les tests, ZooKeeper en déploiement |
 
@@ -457,19 +454,24 @@ est un complément, pas un substitut à la surveillance de session.
 
 ```text
 dining-common ............. 10 tests
-philosopher-service ....... 20 tests
+philosopher-service ....... 25 tests
 monitor-service ........... 15 tests
-supervisor-service ........ 12 tests
+supervisor-service ........ 13 tests
 coordination-service ...... 13 tests
 graph-service ............. 49 tests
 -------------------------------------
-Total .................... 119 tests
+Total .................... 125 tests
 ```
 
-Tous les tests passent. Le test Docker ajoute 1 test (120 au total) et vérifie
+Tous les tests par défaut passent. Le test Docker ajoute 1 test (126 au total) et vérifie
 l'acquisition/libération réelle avec ZooKeeper. Le même contrat est déjà couvert
 sans Docker par `ZookeeperLockManagerTest`, qui démarre un serveur ZooKeeper en
 mémoire avec `curator-test`.
+
+`PhilosopherHttpIntegrationTest` est un test supplémentaire, exclu de la suite par défaut :
+il démarre trois instances Spring Boot sur des ports libres et vérifie la diffusion des
+demandes, le transfert des jetons et les événements reçus par un moniteur HTTP local.
+Il se lance avec le tag `integration-http` (commande dans `docs/tests.md`).
 
 ### 8.3 Propriétés vérifiées
 
@@ -733,7 +735,8 @@ par `Split-Path`, arguments Maven entre guillemets lorsque nécessaire.
 
 ### 12.1 Tests
 
-- **119 tests** locaux, tous verts ;
+- **125 tests** locaux, tous verts ;
+- test HTTP dédié à trois microservices philosophes, diffusion/transfert de jetons et moniteur ;
 - **1 test Docker** supplémentaire pour ZooKeeper ;
 - test de concurrence à 5 philosophes / 5 repas : aucune violation, aucune famine ;
 - test de course du superviseur : violations en mode non verrouillé, zéro en mode
@@ -789,7 +792,7 @@ Le projet couvre l'ensemble du sujet :
 - il conçoit un **protocole distribué à jetons** complet, avec horloge logique, ordre
   total, préemption, retransmission et gestion des pannes ;
 - il compare cette solution à **ZooKeeper** via un contrat commun et deux backends ;
-- il valide les propriétés par **119 tests**, dont un test de concurrence qui a révélé
+- il valide les propriétés par **125 tests**, dont un test de concurrence qui a révélé
   puis permis de corriger un bug réel ;
 - il étend l'architecture en **Master-Worker** pour le degré et l'accessibilité, avec
   tolérance aux pannes et benchmark ;

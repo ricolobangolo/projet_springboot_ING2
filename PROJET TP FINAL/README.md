@@ -1,10 +1,10 @@
 # Le dîner des philosophes en microservices
 
-**Projet final Master Informatique — Spring Boot 4 / Java 21 — 6 modules Maven — 119 tests**
+**Projet final Master Informatique — Spring Boot 4 / Java 21 — 6 modules Maven — 125 tests**
 
 Ce dépôt transforme le classique « dîner des philosophes » en système distribué :
 chaque philosophe est un microservice autonome, chaque fourchette devient un **droit
-d'accès** (jeton ou verrou), et le même socle sert à comparer quatre stratégies
+d'accès** (jeton ou verrou), et le même socle sert à comparer cinq stratégies
 d'exclusion mutuelle, à observer un système réparti et à exécuter un calcul
 **Master-Worker** sur un grand graphe.
 
@@ -15,7 +15,7 @@ de démonstration minuté et les questions/réponses les plus probables.
 | Indicateur | Valeur |
 |---|---|
 | Modules Maven | 6 (`dining-common` + 5 services) |
-| Tests par défaut | **119** (+1 test Docker optionnel = 120) |
+| Tests par défaut | **125** (+1 test Docker optionnel = 126) |
 | Services lancés en local | 9 (4 services + 5 philosophes) |
 | Ports locaux | 8081-8084 et 8091-8095 |
 | Build validé | `BUILD SUCCESS`, 0 échec, 0 erreur, 0 test ignoré |
@@ -31,7 +31,7 @@ de démonstration minuté et les questions/réponses les plus probables.
 3. [Vue d'ensemble : ce que le projet démontre](#3-vue-densemble--ce-que-le-projet-démontre)
 4. [Architecture](#4-architecture)
 5. [Démarrage, commandes et preuves](#5-démarrage-commandes-et-preuves)
-6. [Les quatre stratégies d'accès aux fourchettes](#6-les-quatre-stratégies-daccès-aux-fourchettes)
+6. [Les stratégies d'accès aux fourchettes](#6-les-stratégies-daccès-aux-fourchettes)
 7. [Le protocole distribué à jetons en détail](#7-le-protocole-distribué-à-jetons-en-détail)
 8. [ZooKeeper et les verrous distribués](#8-zookeeper-et-les-verrous-distribués)
 9. [Comparaison des trois approches](#9-comparaison-des-trois-approches)
@@ -58,15 +58,16 @@ de démonstration minuté et les questions/réponses les plus probables.
 > philosophe est un microservice, il n'y a pas de mémoire partagée, et les messages
 > peuvent être perdus ou dupliqués.
 >
-> J'implémente et je compare quatre stratégies : le mode naïf, un superviseur central
-> avec et sans verrou, un protocole pair à pair à jetons avec horloge de Lamport, et des
-> verrous distribués ZooKeeper. Le protocole à jetons est le cœur du projet : ordre total
-> logique, préemption, idempotence, engagement atomique du repas. J'ajoute un moniteur
+> J'implémente et je compare cinq stratégies : le mode naïf, le superviseur naïf de la
+> section 2, le superviseur central atomique, un protocole pair à pair à jetons avec
+> horloge de Lamport, et des verrous distribués ZooKeeper. Le protocole à jetons est le cœur
+> du projet : ordre total logique, préemption, idempotence et engagement atomique du repas.
+> J'ajoute un moniteur
 > qui reconstruit l'état à partir d'événements et détecte les conflits, puis un service
 > Master-Worker qui calcule le degré et l'accessibilité d'un graphe en parallèle, avec
 > retry, redistribution et repli local en cas de panne.
 >
-> Le tout fait 119 tests, se lance en un double-clic sous Windows, se déploie avec
+> Le tout fait 125 tests, se lance en un double-clic sous Windows, se déploie avec
 > Docker Compose ou Kubernetes, et passe par une CI GitHub Actions. Les limites sont
 > assumées et documentées : transfert incertain, Master non répliqué, moniteur en
 > mémoire. »
@@ -145,7 +146,7 @@ comportement naïf  →  superviseur central  →  pair à pair à jetons  →  
 | Module | Port | Rôle |
 |---|---:|---|
 | `dining-common` | — | contrats partagés : événements, horloge de Lamport, DTO jetons, DTO graphe, DTO verrous |
-| `philosopher-service` | 8090 (8091-8095 en local) | boucle de vie et quatre stratégies d'accès aux fourchettes |
+| `philosopher-service` | 8090 (8091-8095 en local) | boucle de vie et cinq stratégies d'accès aux fourchettes |
 | `monitor-service` | 8081 | ingestion d'événements, état reconstruit, conflits, tableau de bord SSE |
 | `supervisor-service` | 8082 | attribution centralisée des fourchettes, mode verrouillé/non verrouillé, scénario de course |
 | `coordination-service` | 8083 | verrous distribués avec baux : backend local ou ZooKeeper |
@@ -235,7 +236,7 @@ d'exposition ».
 ```bat
 DEMARRER.bat            REM menu interactif
 DEMARRER.bat --check    REM vérification seule, aucune installation
-DEMARRER.bat --test     REM compile et lance les 119 tests
+DEMARRER.bat --test     REM compile et lance les 125 tests
 DEMARRER.bat --run      REM compile et démarre les 9 services locaux
 DEMARRER.bat --stop     REM arrête proprement les services locaux
 DEMARRER.bat --docker   REM affiche les instructions Docker
@@ -263,19 +264,19 @@ Desktop.
 | Vérification | Résultat |
 |---|---|
 | `DEMARRER.bat --check` | toutes les dépendances obligatoires présentes, code 0 |
-| `DEMARRER.bat --test` | `BUILD SUCCESS`, **119 tests**, 0 échec, 0 erreur |
-| Répartition | 10 + 20 + 15 + 12 + 13 + 49 |
+| `DEMARRER.bat --test` | `BUILD SUCCESS`, **125 tests**, 0 échec, 0 erreur |
+| Répartition | 10 + 25 + 15 + 13 + 13 + 49 |
 | `DEMARRER.bat --run` | 9 ports ouverts, 9 health `UP`, dashboard HTTP 200 |
 | `DEMARRER.bat --stop` | 0 port occupé, 0 processus Java du projet, 0 fenêtre restante |
 
 ```text
 dining-common ......... 10
-philosopher-service ... 20
+philosopher-service ... 25
 monitor-service ....... 15
-supervisor-service .... 12
+supervisor-service .... 13
 coordination-service .. 13
 graph-service ......... 49
-TOTAL ................. 119
+TOTAL ................. 125
 ```
 
 ### 5.4 Commandes manuelles
@@ -363,7 +364,7 @@ kind load docker-image dining/graph-service:1.0.0
 
 ---
 
-## 6. Les quatre stratégies d'accès aux fourchettes
+## 6. Les stratégies d'accès aux fourchettes
 
 Le mode se choisit par configuration (`PHILOSOPHER_MODE`) ou à chaud :
 
@@ -371,7 +372,7 @@ Le mode se choisit par configuration (`PHILOSOPHER_MODE`) ou à chaud :
 Invoke-RestMethod -Method Post "http://localhost:8091/api/philosopher/mode?mode=TOKEN"
 ```
 
-Valeurs acceptées : `NAIVE`, `SUPERVISED`, `TOKEN`, `ZOOKEEPER`. Le changement est
+Valeurs acceptées : `NAIVE`, `SUPERVISED_NAIVE`, `SUPERVISED`, `TOKEN`, `ZOOKEEPER`. Le changement est
 effectif au cycle suivant ; une valeur inconnue retourne `400`.
 
 ### 6.1 `NAIVE` : le point de départ
@@ -385,7 +386,18 @@ problème existe.
 - Inconvénient : viole l'exclusion mutuelle.
 - Usage : démonstration et comparaison.
 
-### 6.2 `SUPERVISED` : superviseur central
+### 6.2 `SUPERVISED_NAIVE` : reproduction de l'interblocage du §2
+
+Le philosophe demande la première fourchette seule, puis la seconde dans un deuxième
+appel HTTP. Si la seconde est refusée, il **conserve la première** et réessaie plus tard.
+Deux philosophes peuvent donc tenir chacun une fourchette et attendre celle de l'autre :
+c'est l'interblocage naïf que le sujet demande d'observer.
+
+Ce mode est pédagogique et opt-in ; il n'est pas utilisé par le script de démarrage par
+défaut. Voir `NaiveSupervisedStrategyTest` et
+`ForkRegistryTest.naiveSingleForkAcquisitionCanDeadlock`.
+
+### 6.3 `SUPERVISED` : superviseur central
 
 `supervisor-service` tient un registre des cinq fourchettes. Un philosophe demande ses
 deux fourchettes en une seule opération ; la réponse est **tout ou rien** :
@@ -948,20 +960,20 @@ les autres documentent une extension possible.
 
 ## 12. Tests : quoi, pourquoi, comment
 
-### 12.1 Répartition des 119 tests
+### 12.1 Répartition des 125 tests
 
 | Module | Tests | Classes principales |
 |---|---:|---|
 | `dining-common` | 10 | `LamportClockTest` (4), `ForkRequestQueueTest` (4), `GraphPayloadTest` (2) |
-| `philosopher-service` | 20 | `TokenProtocolTest` (6), `PhilosopherControllerTest` (5), `PhilosopherAgentTest` (3), `SupervisedStrategyTest` (3), `ZookeeperStrategyTest` (2), `TokenNetworkConcurrencyTest` (1) |
+| `philosopher-service` | 25 | `TokenProtocolTest` (6), `PhilosopherControllerTest` (5), `PhilosopherAgentTest` (3), `NaiveSupervisedStrategyTest` (5), `SupervisedStrategyTest` (3), `ZookeeperStrategyTest` (2), `TokenNetworkConcurrencyTest` (1) |
 | `monitor-service` | 15 | `DashboardServiceTest` (5), `MonitorControllerTest` (5), `EventStoreTest` (4), `MonitorSseIntegrationTest` (1) |
-| `supervisor-service` | 12 | `ForkRegistryTest` (7), `SupervisorControllerTest` (5) |
+| `supervisor-service` | 13 | `ForkRegistryTest` (8), `SupervisorControllerTest` (5) |
 | `coordination-service` | 13 | `LocalLockManagerTest` (6), `LockControllerTest` (4), `ZookeeperLockManagerTest` (3) |
 | `graph-service` | 49 | `GraphPartitionerTest` (11), `MasterServiceTest` (11), `MasterControllerTest` (8), `WorkerServiceTest` (8), `GraphGeneratorTest` (6), `HttpWorkerTransportTest` (5) |
-| **Total** | **119** | |
+| **Total** | **125** | |
 
-Le test `ZookeeperLockManagerDockerTest` ajoute 1 test lorsqu'il est activé, soit **120**
-avec Docker.
+Le test `ZookeeperLockManagerDockerTest` ajoute 1 test lorsqu'il est activé, soit **126**
+avec Docker. Le test HTTP multi-instances est tagué `integration-http` et s'exécute à part.
 
 ### 12.2 Les tests à connaître
 
@@ -1010,7 +1022,10 @@ mvn -B test                                            # tests locaux
 mvn -B clean verify                                    # build + tests + jars
 mvn -B -pl philosopher-service -am test                # un module
 mvn -B -pl philosopher-service -am -Dtest=TokenNetworkConcurrencyTest test
-mvn -B test -Dexcluded.groups=integration-desactivee   # inclut les tests Docker
+mvn -B test -Dexcluded.groups=integration-http          # inclut le test Docker
+mvn -B -pl philosopher-service -am -Dtest=PhilosopherHttpIntegrationTest `
+  -Dsurefire.failIfNoSpecifiedTests=false -Dgroups=integration-http `
+  -Dexcluded.groups=docker test                        # 3 philosophes HTTP réels
 ```
 
 > Toujours utiliser `-pl <module> -am`. Sans `-am`, Maven ne construit pas
@@ -1507,7 +1522,7 @@ Oui : le benchmark compare chaque exécution à la référence séquentielle et 
 
 ### 15.5 Tests et qualité
 
-**Pourquoi 119 tests ?**
+**Pourquoi 125 tests ?**
 Le nombre n'est pas un objectif : les tests couvrent les invariants qui comptent
 (exclusion mutuelle, progression, équité, idempotence, pannes, exactitude des calculs).
 
@@ -1609,7 +1624,7 @@ Get-NetTCPConnection -LocalPort 8081 -State Listen
 Sans Docker Desktop :
 
 - Compose, Kubernetes et Testcontainers ne sont pas disponibles ;
-- les 119 tests locaux passent quand même ;
+- les 125 tests locaux passent quand même ;
 - `ZookeeperLockManagerTest` couvre ZooKeeper en mémoire ;
 - Kafka n'est pas disponible : le test TP3 correspondant est ignoré proprement.
 
@@ -1683,7 +1698,7 @@ les limites, pas une plateforme prête pour la production.
 ├─ DEMARRER.bat                 installation/vérification + menu Windows
 ├─ pom.xml                     reactor Maven
 ├─ dining-common/              contrats partagés
-├─ philosopher-service/        philosophes et quatre stratégies
+├─ philosopher-service/        philosophes et cinq stratégies
 ├─ monitor-service/            observabilité et tableau de bord
 ├─ supervisor-service/         superviseur de fourchettes
 ├─ coordination-service/       verrous local / ZooKeeper

@@ -115,6 +115,41 @@ class ForkRegistryTest {
         assertThat(registry.acquire("P2", List.of(1)).granted()).isTrue();
     }
 
+    @Test
+    @DisplayName("section 2 : interblocage naive - P1 tient F1 et attend F2, P2 tient F2 et attend F1")
+    void naiveSingleForkAcquisitionCanDeadlock() {
+        ForkRegistry registry = new ForkRegistry(new SupervisorProperties(5, true, 0));
+
+        // P1 acquiert F1 (premiere fourchette)
+        ForkResponse p1First = registry.acquire("P1", List.of(1));
+        assertThat(p1First.granted()).isTrue();
+
+        // P2 acquiert F2 (premiere fourchette)
+        ForkResponse p2First = registry.acquire("P2", List.of(2));
+        assertThat(p2First.granted()).isTrue();
+
+        // P1 demande F2 (seconde fourchette) -> REFUSE car P2 la detient
+        ForkResponse p1Second = registry.acquire("P1", List.of(2));
+        assertThat(p1Second.granted()).isFalse();
+        assertThat(p1Second.deniedFork()).isEqualTo(2);
+
+        // P2 demande F1 (seconde fourchette) -> REFUSE car P1 la detient
+        ForkResponse p2Second = registry.acquire("P2", List.of(1));
+        assertThat(p2Second.granted()).isFalse();
+        assertThat(p2Second.deniedFork()).isEqualTo(1);
+
+        // Interblocage : P1 tient F1 et attend F2, P2 tient F2 et attend F1
+        // C'est la faille de la section 2 que le mode SUPERVISED_NAIVE reproduit
+        assertThat(registry.snapshot())
+                .filteredOn(f -> f.forkId() == 1)
+                .singleElement()
+                .satisfies(f -> assertThat(f.holderId()).isEqualTo("P1"));
+        assertThat(registry.snapshot())
+                .filteredOn(f -> f.forkId() == 2)
+                .singleElement()
+                .satisfies(f -> assertThat(f.holderId()).isEqualTo("P2"));
+    }
+
     private static RaceOutcome race(ForkRegistry registry, boolean locked, int philosophers, int rounds)
             throws InterruptedException {
         CountDownLatch ready = new CountDownLatch(philosophers);

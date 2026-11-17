@@ -16,7 +16,7 @@ spring:
 app:
   philosopher:
     id: ${PHILOSOPHER_ID:P1}
-    # NAIVE | SUPERVISED | TOKEN | ZOOKEEPER
+    # NAIVE | SUPERVISED_NAIVE | SUPERVISED | TOKEN | ZOOKEEPER
     mode: ${PHILOSOPHER_MODE:NAIVE}
     fork-count: ${FORK_COUNT:5}
     # Vide = fourchettes Fi et F(i+1). Exemple pour le protocole a jetons :

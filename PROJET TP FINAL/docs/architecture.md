@@ -65,11 +65,12 @@ Port **8090** en conteneur (8091 à 8095 dans le script local).
 - publie chaque transition vers le moniteur (HTTP, éventuellement Kafka) ;
 - expose une API de pilotage : démarrage, arrêt, changement de mode à chaud, état.
 
-Quatre stratégies sont disponibles :
+Les cinq stratégies suivantes sont disponibles :
 
 | Mode | Classe | Principe | Dépendance |
 |---|---|---|---|
 | `NAIVE` | `NaiveStrategy` | aucune synchronisation, les repas se chevauchent volontairement | aucune |
+| `SUPERVISED_NAIVE` | `NaiveSupervisedStrategy` | acquiert chaque fourchette à part et conserve la première en cas de refus de la seconde ; interblocage possible (§2) | `supervisor-service` |
 | `SUPERVISED` | `SupervisedStrategy` | demande des deux fourchettes au superviseur | `supervisor-service` |
 | `TOKEN` | `TokenStrategy` | protocole pair à pair à jetons, horodaté Lamport | autres philosophes |
 | `ZOOKEEPER` | `ZookeeperStrategy` | verrou distribué `fork-N` avec bail | `coordination-service` |
