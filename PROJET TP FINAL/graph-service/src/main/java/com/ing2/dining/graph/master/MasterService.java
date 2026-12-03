@@ -84,10 +84,12 @@ public class MasterService {
 
     /**
      * Variante utilisee par le benchmark pour faire varier le nombre de Workers.
+     * Les Workers conservant un instantane d'adjacence mutable, un calcul par Master
+     * est execute a la fois afin d'eviter qu'une affectation ne remplace celle d'un BFS.
      */
-    public DegreeComputationResponse computeDegrees(GraphPayload graph, Integer requestedPartitions,
-                                                    PartitioningStrategy requestedStrategy,
-                                                    List<WorkerEndpoint> workers) {
+    public synchronized DegreeComputationResponse computeDegrees(GraphPayload graph, Integer requestedPartitions,
+                                                                 PartitioningStrategy requestedStrategy,
+                                                                 List<WorkerEndpoint> workers) {
         validateGraph(graph);
         long start = System.nanoTime();
 
@@ -173,7 +175,7 @@ public class MasterService {
         return localDegree(taskId, partition);
     }
 
-    public ReachabilityResult reachable(ReachabilityRequest request) {
+    public synchronized ReachabilityResult reachable(ReachabilityRequest request) {
         if (request == null || request.graph() == null) {
             throw new IllegalArgumentException("le graphe est obligatoire");
         }

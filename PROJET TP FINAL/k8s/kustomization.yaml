@@ -11,6 +11,8 @@ resources:
   - graph.yaml
   - philosophers.yaml
 
-commonLabels:
-  app.kubernetes.io/part-of: dining-philosophers
-  app.kubernetes.io/managed-by: kustomize
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: dining-philosophers
+      app.kubernetes.io/managed-by: kustomize
+    includeSelectors: true

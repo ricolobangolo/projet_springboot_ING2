@@ -106,4 +106,38 @@ class SupervisorControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.violations", is(0)));
     }
+
+    @Test
+    @DisplayName("un identifiant de philosophe absent, nul ou blanc est rejete")
+    void philosopherIdMustBePresentAndNonBlank() throws Exception {
+        for (String body : new String[] {
+                "{\"forkIds\":[1]}",
+                "{\"philosopherId\":null,\"forkIds\":[1]}",
+                "{\"philosopherId\":\"   \",\"forkIds\":[1]}"
+        }) {
+            mockMvc.perform(post("/api/forks/acquire")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(body))
+                    .andExpect(status().isBadRequest());
+        }
+    }
+
+    @Test
+    @DisplayName("le scenario de course rejette les charges excessives")
+    void raceDemoRejectsExcessiveWork() throws Exception {
+        mockMvc.perform(post("/api/supervisor/demo/race")
+                        .param("philosophers", "65")
+                        .param("rounds", "1"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/supervisor/demo/race")
+                        .param("philosophers", "1")
+                        .param("rounds", "1001"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/supervisor/demo/race")
+                        .param("philosophers", "26")
+                        .param("rounds", "1000"))
+                .andExpect(status().isBadRequest());
+    }
 }

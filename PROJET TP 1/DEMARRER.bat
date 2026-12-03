@@ -116,14 +116,11 @@ exit /b
 where mvn >nul 2>&1
 if errorlevel 1 (
     echo [MANQUANT] Maven 3.9+.
-    call :install_pkg Apache.Maven "Apache Maven"
-    call :refresh_path
-    where mvn >nul 2>&1
-    if errorlevel 1 (
-        echo [ERREUR] Maven reste introuvable. Fermez cette fenetre, rouvrez-la puis relancez.
-        set /a MISSING+=1
-        exit /b
-    )
+    echo [INFO] Installation automatique Maven indisponible avec winget.
+    echo        Telechargez Maven 3.9+ : https://maven.apache.org/download.cgi
+    echo        Ajoutez son dossier bin au PATH puis relancez ce script.
+    set /a MISSING+=1
+    exit /b
 )
 call mvn -v >nul 2>&1
 if errorlevel 1 (

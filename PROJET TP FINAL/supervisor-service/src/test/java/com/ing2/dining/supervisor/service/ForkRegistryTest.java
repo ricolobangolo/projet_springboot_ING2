@@ -8,6 +8,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -116,6 +117,66 @@ class ForkRegistryTest {
     }
 
     @Test
+    @DisplayName("un reset attend la fin d'une acquisition en cours")
+    void resetWaitsForUnsafeAcquisition() throws InterruptedException {
+        ForkRegistry registry = new ForkRegistry(new SupervisorProperties(5, false, 250_000));
+        AtomicReference<ForkResponse> response = new AtomicReference<>();
+        Thread acquisition = new Thread(() -> response.set(registry.acquireUnsafe("P1", List.of(1))));
+
+        acquisition.start();
+        awaitUnsafeDelay(acquisition);
+        registry.reset();
+        acquisition.join(TimeUnit.SECONDS.toMillis(2));
+
+        assertThat(acquisition.isAlive()).isFalse();
+        assertThat(response.get().granted()).isTrue();
+        assertThat(registry.stats().granted()).isZero();
+        assertThat(registry.fork(1).orElseThrow().available()).isTrue();
+    }
+
+    @Test
+    @DisplayName("un changement de mode attend la fin de l'acquisition naive")
+    void modeSwitchWaitsForUnsafeAcquisition() throws InterruptedException {
+        ForkRegistry registry = new ForkRegistry(new SupervisorProperties(5, false, 250_000));
+        AtomicReference<ForkResponse> response = new AtomicReference<>();
+        Thread acquisition = new Thread(() -> response.set(registry.acquire("P1", List.of(1))));
+
+        acquisition.start();
+        awaitUnsafeDelay(acquisition);
+        registry.setLocked(true);
+        acquisition.join(TimeUnit.SECONDS.toMillis(2));
+
+        assertThat(acquisition.isAlive()).isFalse();
+        assertThat(response.get().granted()).isTrue();
+        assertThat(registry.acquire("P2", List.of(1)).granted()).isFalse();
+        assertThat(registry.stats().violations()).isZero();
+    }
+
+    @Test
+    @DisplayName("un identifiant de philosophe absent ou blanc est refuse")
+    void invalidPhilosopherIdIsDenied() {
+        ForkRegistry registry = new ForkRegistry(new SupervisorProperties(5, true, 0));
+
+        assertThat(registry.acquire(null, List.of(1)).granted()).isFalse();
+        assertThat(registry.acquire("  ", List.of(1)).granted()).isFalse();
+        assertThat(registry.fork(1).orElseThrow().available()).isTrue();
+    }
+
+    @Test
+    @DisplayName("le delai de course reste borne")
+    void unsafeDelayIsBounded() {
+        ForkRegistry registry = new ForkRegistry(new SupervisorProperties(5, false, Long.MAX_VALUE));
+
+        assertThat(registry.stats().unsafeDelayMicros())
+                .isEqualTo(SupervisorProperties.MAX_UNSAFE_DELAY_MICROS);
+
+        registry.setUnsafeDelayMicros(Long.MAX_VALUE);
+
+        assertThat(registry.stats().unsafeDelayMicros())
+                .isEqualTo(SupervisorProperties.MAX_UNSAFE_DELAY_MICROS);
+    }
+
+    @Test
     @DisplayName("section 2 : interblocage naive - P1 tient F1 et attend F2, P2 tient F2 et attend F1")
     void naiveSingleForkAcquisitionCanDeadlock() {
         ForkRegistry registry = new ForkRegistry(new SupervisorProperties(5, true, 0));
@@ -148,6 +209,18 @@ class ForkRegistryTest {
                 .filteredOn(f -> f.forkId() == 2)
                 .singleElement()
                 .satisfies(f -> assertThat(f.holderId()).isEqualTo("P2"));
+    }
+
+    private static void awaitUnsafeDelay(Thread thread) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        while (thread.isAlive()
+                && thread.getState() != Thread.State.TIMED_WAITING
+                && System.nanoTime() < deadline) {
+            Thread.sleep(1);
+        }
+        assertThat(thread.getState())
+                .as("l'acquisition doit etre dans sa fenetre de course")
+                .isEqualTo(Thread.State.TIMED_WAITING);
     }
 
     private static RaceOutcome race(ForkRegistry registry, boolean locked, int philosophers, int rounds)

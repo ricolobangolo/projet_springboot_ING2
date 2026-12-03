@@ -5,7 +5,7 @@ param(
     [string]$Supervisor = "http://localhost:8082",
     [string]$Coordination = "http://localhost:8083",
     [string]$Graph = "http://localhost:8084",
-    [string]$Philosopher = "http://localhost:8090"
+    [string]$Philosopher = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -17,6 +17,23 @@ function Write-Section($title) {
 
 function Get-Json($url) {
     return Invoke-RestMethod -Method Get -Uri $url -TimeoutSec 20
+}
+
+if ([string]::IsNullOrWhiteSpace($Philosopher)) {
+    foreach ($candidate in @("http://localhost:8091", "http://localhost:8090")) {
+        try {
+            Invoke-RestMethod -Method Get -Uri "$candidate/api/philosopher/state" -TimeoutSec 2 |
+                Out-Null
+            $Philosopher = $candidate
+            break
+        } catch {
+            # Essaie le port Compose apres le port local.
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($Philosopher)) {
+        throw "Aucun philosophe joignable sur les ports locaux 8091 ou 8090. Demarrez le projet ou passez -Philosopher."
+    }
+    Write-Host "Philosophe detecte : $Philosopher" -ForegroundColor Green
 }
 
 Write-Section "Moniteur : etat des philosophes"

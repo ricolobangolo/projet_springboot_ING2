@@ -14,8 +14,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "app.supervisor")
 public record SupervisorProperties(int forkCount, boolean locked, long unsafeDelayMicros) {
 
+    public static final long MAX_UNSAFE_DELAY_MICROS = 5_000;
+
     public SupervisorProperties {
         forkCount = forkCount <= 0 ? 5 : forkCount;
-        unsafeDelayMicros = unsafeDelayMicros < 0 ? 0 : unsafeDelayMicros;
+        unsafeDelayMicros = Math.clamp(unsafeDelayMicros, 0, MAX_UNSAFE_DELAY_MICROS);
     }
 }

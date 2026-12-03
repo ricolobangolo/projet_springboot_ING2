@@ -293,23 +293,35 @@ Le service de coordination expose un contrat indépendant du backend :
 
 ```java
 LockResponse acquire(String lockName, LockRequest request);
+boolean renew(String lockName, LockRenewalRequest request);
 boolean release(String lockName, LockReleaseRequest request);
 List<LockState> locks();
 ```
 
 ### Backend local
 
+La stratégie choisit un bail d'au moins 30 secondes et l'allonge au-delà de la durée
+maximale configurée d'un repas.
+
 - un `Semaphore(1, true)` par verrou ;
 - libération possible depuis un autre thread (indispensable en HTTP) ;
-- bail avec `leaseId`, expiration et reaper planifié ;
+- bail avec `leaseId`, expiration, renouvellement authentifié et reaper planifié ;
 - utilisé par défaut, donc aucun prérequis d'infrastructure.
 
 ### Backend ZooKeeper
 
+La stratégie choisit un bail d'au moins 30 secondes et l'allonge au-delà de la durée
+maximale configurée d'un repas.
+
 - `InterProcessSemaphoreMutex` Curator, non réentrant ;
 - chemin `/locks/fork-N` dans le namespace `dining-philosophers` ;
-- bail applicatif : le reaper libère un verrou dont le bail a expiré ;
-- si la session ZooKeeper expire, Curator libère les nœuds éphémères.
+- bail applicatif renouvelé pendant le repas ; le reaper libère un verrou dont le bail a expiré ;
+- si la session ZooKeeper expire, Curator libère les nœuds éphémères et le gestionnaire
+  invalide ses baux locaux ; un ancien détenteur ne peut alors plus les renouveler.
+
+Le philosophe arrête son repas si le renouvellement échoue. Une pause du processus au-delà
+de l'expiration peut invalider le bail ; toute application qui protège des écritures
+externes doit en plus appliquer un jeton de fencing à la ressource concernée.
 
 ### Pourquoi ne pas utiliser directement `InterProcessMutex` ?
 
@@ -323,7 +335,7 @@ la libération échouerait. `InterProcessSemaphoreMutex` n'a pas cette contraint
 |---|---|---|---|
 | Point de défaillance unique | oui | non | oui (service de coordination) |
 | Complexité du protocole | faible | élevée | moyenne (déléguée) |
-| Messages par repas | 2 requêtes HTTP | diffusion à N-1 pairs + transferts | 2 requêtes HTTP |
+| Messages par repas | 2 requêtes HTTP | diffusion à N-1 pairs + transferts | 4 requêtes de prise/libération + renouvellements périodiques |
 | Équité | verrou équitable local | ordre Lamport | ordre des nœuds ZooKeeper |
 | Tolérance aux pannes | aucune | partielle (messages perdus) | session ZK, baux |
 | Déploiement | trivial | trivial | infrastructure requise |
@@ -353,8 +365,9 @@ Types utilisés :
 `DashboardService` rejoue l'historique de chaque philosophe :
 
 - `HUNGRY` mémorise l'instant de début d'attente ;
-- `EATING` incrémente le nombre de repas et calcule l'attente ;
-- `DONE` / `THINKING` remettent l'état à `THINKING` ;
+- `EATING` incrémente le nombre de repas, calcule l'attente et indique les fourchettes
+  utilisées ;
+- `DONE` / `THINKING` remettent l'état à `THINKING` et libèrent les fourchettes suivies ;
 - `FORK_ACQUIRED` / `LOCK_ACQUIRED` ajoutent les fourchettes détenues ;
 - `FORK_RELEASED` / `LOCK_RELEASED` les retirent.
 

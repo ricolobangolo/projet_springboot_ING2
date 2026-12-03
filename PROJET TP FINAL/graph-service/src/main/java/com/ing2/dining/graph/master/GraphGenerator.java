@@ -25,6 +25,7 @@ public class GraphGenerator {
 
     private static final int MAX_NODES = 200_000;
     private static final int MAX_AVERAGE_DEGREE = 64;
+    private static final long MAX_GENERATED_EDGES = 250_000;
 
     public GraphPayload generate(GraphGenerationRequest request) {
         int nodes = request.nodes() == null ? 1_000 : clamp(request.nodes(), 1, MAX_NODES);
@@ -49,7 +50,7 @@ public class GraphGenerator {
             addEdge(edges, seen, i, i + 1);
         }
 
-        long targetEdges = (long) count * degree;
+        long targetEdges = Math.min((long) count * degree, MAX_GENERATED_EDGES);
         Random random = new Random(seed);
         int attempts = 0;
         long maxAttempts = targetEdges * 4 + 100;

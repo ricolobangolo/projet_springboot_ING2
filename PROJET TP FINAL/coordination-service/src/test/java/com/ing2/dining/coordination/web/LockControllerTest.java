@@ -64,6 +64,12 @@ class LockControllerTest {
         assertThat(matcher.find()).isTrue();
         String leaseId = matcher.group(1);
 
+        mockMvc.perform(post("/api/locks/fork-1/renew")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ownerId\":\"P1\",\"leaseId\":\"%s\",\"leaseMs\":30000}"
+                                .formatted(leaseId)))
+                .andExpect(status().isNoContent());
+
         mockMvc.perform(get("/api/locks"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()", is(1)))
@@ -112,5 +118,19 @@ class LockControllerTest {
         mockMvc.perform(get("/api/coordination/info"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.backend", is("local")));
+    }
+
+    @Test
+    @DisplayName("les acquisitions et liberations exigent des identifiants non blancs")
+    void lockOwnerAndLeaseIdsAreRequired() throws Exception {
+        mockMvc.perform(post("/api/locks/fork-1/acquire")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ownerId\":\" \",\"timeoutMs\":100,\"leaseMs\":1000}"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/locks/fork-1/release")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ownerId\":\"P1\",\"leaseId\":\" \"}"))
+                .andExpect(status().isBadRequest());
     }
 }

@@ -14,7 +14,7 @@ Projet pédagogique – Master Informatique
 |---|---|
 | Stack | Java 21, Spring Boot 4.1.1, Maven multi-module |
 | Modules | 6 (`dining-common` + 5 services) |
-| Tests | 125 tests locaux, 1 test HTTP multi-instances et 1 test Docker optionnels |
+| Tests | 144 tests locaux, 1 test HTTP multi-instances et 1 test Docker optionnels |
 | Déploiement | Docker Compose, Kubernetes, GitHub Actions |
 | Dépôt | code source, scripts, manifests et documentation |
 
@@ -36,7 +36,7 @@ Le projet étend ensuite ces services avec une architecture **Master-Worker** po
 calculer le degré des nœuds d'un grand graphe et résoudre le problème d'accessibilité par
 un BFS distribué, avec tolérance aux pannes et repli local.
 
-L'ensemble est testé (125 tests par défaut), conteneurisé, orchestré et intégré dans une chaîne CI/CD.
+L'ensemble est testé (144 tests par défaut), conteneurisé, orchestré et intégré dans une chaîne CI/CD.
 
 ---
 
@@ -112,7 +112,7 @@ Le tableau ci-dessous relie chaque section du sujet à une implémentation concr
 | 3.2 | Avec verrou | `ReentrantLock` équitable | `lockedModeIsAtomic` |
 | 3.3 | Protocole à jetons | `TokenProtocol` | `TokenProtocolTest`, `TokenNetworkConcurrencyTest` |
 | 3.4 | ZooKeeper | `coordination-service`, Curator | `ZookeeperLockManagerTest`, test Docker |
-| 4 | Tests unitaires/intégration/concurrence/panne | 125 tests, plus un test HTTP multi-instances à part | `docs/tests.md` |
+| 4 | Tests unitaires/intégration/concurrence/panne | 144 tests, plus un test HTTP multi-instances à part | `docs/tests.md` |
 | 4.5 | Analyse des résultats, limites | ce rapport + `docs/tests.md` | section 8 |
 | 5.1 | Architecture Master-Worker | `graph-service` | `MasterServiceTest` |
 | 5.2 | Partitionnement | `GraphPartitioner` (RANGE, ROUND_ROBIN, HASH) | `GraphPartitionerTest` |
@@ -392,6 +392,7 @@ Le `coordination-service` expose un contrat unique :
 
 ```java
 LockResponse acquire(String lockName, LockRequest request);
+boolean renew(String lockName, LockRenewalRequest request);
 boolean release(String lockName, LockReleaseRequest request);
 ```
 
@@ -418,7 +419,7 @@ est un complément, pas un substitut à la surveillance de session.
 |---|---|---|---|
 | Décision | centralisée | distribuée | centralisée (service de coordination) |
 | Point de défaillance unique | oui | non | oui |
-| Messages par repas | 2 | N-1 + transferts | 2 |
+| Messages par repas | 2 | N-1 + transferts | 4 de prise/libération + renouvellements périodiques |
 | Équité | verrou équitable | ordre Lamport | ordre des nœuds |
 | Complexité applicative | faible | élevée | moyenne |
 | Infrastructure | aucune | aucune | ZooKeeper |
@@ -454,16 +455,16 @@ est un complément, pas un substitut à la surveillance de session.
 
 ```text
 dining-common ............. 10 tests
-philosopher-service ....... 25 tests
-monitor-service ........... 15 tests
-supervisor-service ........ 13 tests
-coordination-service ...... 13 tests
+philosopher-service ....... 34 tests
+monitor-service ........... 16 tests
+supervisor-service ........ 19 tests
+coordination-service ...... 16 tests
 graph-service ............. 49 tests
 -------------------------------------
-Total .................... 125 tests
+Total .................... 144 tests
 ```
 
-Tous les tests par défaut passent. Le test Docker ajoute 1 test (126 au total) et vérifie
+Tous les tests par défaut passent. Le test Docker ajoute 1 test (145 au total) et vérifie
 l'acquisition/libération réelle avec ZooKeeper. Le même contrat est déjà couvert
 sans Docker par `ZookeeperLockManagerTest`, qui démarre un serveur ZooKeeper en
 mémoire avec `curator-test`.
@@ -735,7 +736,7 @@ par `Split-Path`, arguments Maven entre guillemets lorsque nécessaire.
 
 ### 12.1 Tests
 
-- **125 tests** locaux, tous verts ;
+- **144 tests** locaux, tous verts ;
 - test HTTP dédié à trois microservices philosophes, diffusion/transfert de jetons et moniteur ;
 - **1 test Docker** supplémentaire pour ZooKeeper ;
 - test de concurrence à 5 philosophes / 5 repas : aucune violation, aucune famine ;
@@ -792,7 +793,7 @@ Le projet couvre l'ensemble du sujet :
 - il conçoit un **protocole distribué à jetons** complet, avec horloge logique, ordre
   total, préemption, retransmission et gestion des pannes ;
 - il compare cette solution à **ZooKeeper** via un contrat commun et deux backends ;
-- il valide les propriétés par **125 tests**, dont un test de concurrence qui a révélé
+- il valide les propriétés par **144 tests**, dont un test de concurrence qui a révélé
   puis permis de corriger un bug réel ;
 - il étend l'architecture en **Master-Worker** pour le degré et l'accessibilité, avec
   tolérance aux pannes et benchmark ;
@@ -815,7 +816,7 @@ mvn -B clean verify
 .\scripts\run-local.ps1
 docker compose up --build
 kubectl apply -k k8s/
-mvn -B test -Dexcluded.groups=integration-desactivee
+mvn -B test -Dexcluded.groups=integration-http
 ```
 
 ### 15.2 Ports

@@ -52,6 +52,22 @@ class DashboardServiceTest {
     }
 
     @Test
+    @DisplayName("un evenement arrive en retard ne fait pas regresser l'etat reconstruit")
+    void delayedEventIsReplayedBySourceTimestamp() {
+        Instant t0 = Instant.now().minusSeconds(5);
+        store.record(event("done", "P1", EventType.DONE, 3, List.of(), t0.plusSeconds(2)));
+        store.record(event("hungry", "P1", EventType.HUNGRY, 1, List.of(), t0));
+        store.record(event("eating", "P1", EventType.EATING, 2, List.of(1, 2), t0.plusSeconds(1)));
+
+        PhilosopherView view = dashboard.snapshot().philosophers().get(0);
+
+        assertThat(view.state()).isEqualTo("THINKING");
+        assertThat(view.meals()).isEqualTo(1);
+        assertThat(view.forksHeld()).isEmpty();
+        assertThat(view.averageWaitMs()).isEqualTo(1000.0);
+    }
+
+    @Test
     @DisplayName("une attente superieure au seuil est signalee comme famine")
     void detectsStarvation() {
         Instant old = Instant.now().minusSeconds(30);
@@ -66,8 +82,13 @@ class DashboardServiceTest {
     @Test
     @DisplayName("les fourchettes detenues sont suivies entre acquisition et liberation")
     void tracksHeldForks() {
-        store.record(event("1", "P1", EventType.FORK_ACQUIRED, 1, List.of(1, 2), Instant.now()));
-        store.record(event("2", "P1", EventType.FORK_RELEASED, 2, List.of(1), Instant.now()));
+        store.record(event("1", "P1", EventType.EATING, 1, List.of(1, 2), Instant.now()));
+        assertThat(dashboard.snapshot().philosophers().get(0).forksHeld()).containsExactly(1, 2);
+        store.record(event("2", "P1", EventType.DONE, 2, List.of(), Instant.now()));
+        assertThat(dashboard.snapshot().philosophers().get(0).forksHeld()).isEmpty();
+
+        store.record(event("3", "P1", EventType.FORK_ACQUIRED, 3, List.of(1, 2), Instant.now()));
+        store.record(event("4", "P1", EventType.FORK_RELEASED, 4, List.of(1), Instant.now()));
 
         PhilosopherView view = dashboard.snapshot().philosophers().get(0);
 
@@ -77,8 +98,8 @@ class DashboardServiceTest {
     @Test
     @DisplayName("une fourchette detenue par deux philosophes est detectee comme violation")
     void detectsMutualExclusionViolation() {
-        store.record(event("1", "P1", EventType.FORK_ACQUIRED, 1, List.of(1), Instant.now()));
-        store.record(event("2", "P2", EventType.FORK_ACQUIRED, 1, List.of(1), Instant.now()));
+        store.record(event("1", "P1", EventType.EATING, 1, List.of(1, 2), Instant.now()));
+        store.record(event("2", "P2", EventType.EATING, 1, List.of(1, 3), Instant.now()));
 
         DashboardSnapshot snapshot = dashboard.snapshot();
 

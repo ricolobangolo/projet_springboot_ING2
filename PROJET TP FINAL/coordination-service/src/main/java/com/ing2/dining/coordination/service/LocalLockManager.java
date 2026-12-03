@@ -16,6 +16,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import com.ing2.dining.common.lock.LockReleaseRequest;
+import com.ing2.dining.common.lock.LockRenewalRequest;
 import com.ing2.dining.common.lock.LockRequest;
 import com.ing2.dining.common.lock.LockResponse;
 import com.ing2.dining.common.lock.LockState;
@@ -86,6 +87,29 @@ public class LocalLockManager implements DistributedLockManager {
             }
             clear(entry);
             log.debug("Verrou {} libere par {}", lockName, request.ownerId());
+            return true;
+        }
+    }
+
+    @Override
+    public boolean renew(String lockName, LockRenewalRequest request) {
+        Entry entry = entries.get(lockName);
+        if (entry == null) {
+            return false;
+        }
+        synchronized (entry) {
+            if (!entry.held
+                    || !Objects.equals(entry.leaseId, request.leaseId())
+                    || !Objects.equals(entry.ownerId, request.ownerId())) {
+                return false;
+            }
+            Instant now = Instant.now();
+            if (entry.expiresAt == null || !entry.expiresAt.isAfter(now)) {
+                clear(entry);
+                log.warn("Renouvellement refuse pour le bail expire du verrou {}", lockName);
+                return false;
+            }
+            entry.expiresAt = now.plusMillis(request.leaseMs());
             return true;
         }
     }

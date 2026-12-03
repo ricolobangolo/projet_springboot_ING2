@@ -1,6 +1,6 @@
 # Stratégie de tests et résultats
 
-Le projet compte **125 tests exécutés par défaut** (126 avec le test Docker) répartis
+Le projet compte **144 tests exécutés par défaut** (145 avec le test Docker) répartis
 sur les six modules. Un test HTTP multi-instances supplémentaire est disponible sous le
 tag `integration-http` et s'exécute séparément. L'objectif n'est pas d'atteindre un pourcentage de couverture
 artificiel, mais de vérifier les propriétés qui comptent :
@@ -32,7 +32,8 @@ mvn -B clean verify
 mvn -B -pl philosopher-service -am test
 
 # Une classe
-mvn -B -pl philosopher-service -am -Dtest=TokenNetworkConcurrencyTest test
+mvn -B -pl philosopher-service -am -Dtest=TokenNetworkConcurrencyTest `
+  -Dsurefire.failIfNoSpecifiedTests=false test
 
 # Inclure les tests marqués "docker" (Testcontainers), sans lancer le test multi-HTTP
 mvn -B test -Dexcluded.groups=integration-http
@@ -59,15 +60,15 @@ la suite parallèle ordinaire ; il est lancé séparément avec les paramètres 
 | Module | Tests | Classes |
 |---|---:|---|
 | `dining-common` | 10 | `LamportClockTest` (4), `ForkRequestQueueTest` (4), `GraphPayloadTest` (2) |
-| `philosopher-service` | 25 | `TokenProtocolTest` (6), `PhilosopherControllerTest` (5), `PhilosopherAgentTest` (3), `NaiveSupervisedStrategyTest` (5), `SupervisedStrategyTest` (3), `ZookeeperStrategyTest` (2), `TokenNetworkConcurrencyTest` (1) |
-| `monitor-service` | 15 | `DashboardServiceTest` (5), `MonitorControllerTest` (5), `EventStoreTest` (4), `MonitorSseIntegrationTest` (1) |
-| `supervisor-service` | 13 | `ForkRegistryTest` (8), `SupervisorControllerTest` (5) |
-| `coordination-service` | 13 | `LocalLockManagerTest` (6), `LockControllerTest` (4), `ZookeeperLockManagerTest` (3) |
+| `philosopher-service` | 34 | `TokenProtocolTest` (6), `PhilosopherControllerTest` (5), `PhilosopherAgentTest` (11), `NaiveSupervisedStrategyTest` (5), `SupervisedStrategyTest` (3), `ZookeeperStrategyTest` (3), `TokenNetworkConcurrencyTest` (1) |
+| `monitor-service` | 16 | `DashboardServiceTest` (6), `MonitorControllerTest` (5), `EventStoreTest` (4), `MonitorSseIntegrationTest` (1) |
+| `supervisor-service` | 19 | `ForkRegistryTest` (12), `SupervisorControllerTest` (7) |
+| `coordination-service` | 16 | `LocalLockManagerTest` (7), `LockControllerTest` (5), `ZookeeperLockManagerTest` (4) |
 | `graph-service` | 49 | `GraphPartitionerTest` (11), `MasterServiceTest` (11), `MasterControllerTest` (8), `WorkerServiceTest` (8), `GraphGeneratorTest` (6), `HttpWorkerTransportTest` (5) |
-| **Total** | **125** | |
+| **Total** | **144** | |
 
 Le test `ZookeeperLockManagerDockerTest` ajoute **1 test** lorsqu'il est activé,
-soit **126** avec Docker. `PhilosopherHttpIntegrationTest` est exclu par défaut et
+soit **145** avec Docker. `PhilosopherHttpIntegrationTest` est exclu par défaut et
 ajouté à part lors de son exécution dédiée.
 
 ---
@@ -101,6 +102,8 @@ ajouté à part lors de son exécution dédiée.
 | `lockedModeIsAtomic` | aucune double attribution en mode verrouillé |
 | `unsafeModeAllowsDoubleAllocation` | la course est bien reproduite en mode non verrouillé |
 | `releaseMakesForkAvailableAgain` | libération correcte |
+| `resetWaitsForUnsafeAcquisition`, `modeSwitchWaitsForUnsafeAcquisition` | reset et changement de mode attendent les opérations en cours |
+| `invalidPhilosopherIdIsDenied`, `unsafeDelayIsBounded` | validation et limites de charge |
 
 ### `monitor-service`
 
@@ -111,6 +114,7 @@ ajouté à part lors de son exécution dédiée.
 | `historyIsBounded` | borne par philosophe |
 | `allRespectsLimit` | limite de lecture |
 | `reconstructsState` | état courant reconstruit |
+| `delayedEventIsReplayedBySourceTimestamp` | un événement retardé ne fait pas régresser l'état |
 | `detectsStarvation` | seuil de famine |
 | `tracksHeldForks` | fourchettes détenues |
 | `detectsMutualExclusionViolation` | conflit détecté sur le flux global |
@@ -128,13 +132,15 @@ ajouté à part lors de son exécution dédiée.
 | `deduplicatesRequests` | idempotence des demandes |
 | `rejectsTransferForAnotherPhilosopher` | un transfert mal adressé est refusé |
 | `runsLifecycle` | boucle de vie complète |
-| `startAndStopAreIdempotent` | démarrage/arrêt sans effet de bord |
+| `lostLeasePreventsMeal` | l'activité s'arrête après perte du bail |
+| `restartWaitsForPreviousLoopToFinish` | redémarrage différé sans chevauchement de boucles |
 | `switchesMode` | changement de stratégie à chaud |
 | `grantedBySupervisor` / `deniedBySupervisor` | mode `SUPERVISED` |
 | `supervisorFailureIsHandled` | superviseur indisponible → refus propre |
 | `acquiresForksOneByOne` / `keepsFirstForkWhenSecondDenied` | `SUPERVISED_NAIVE` : deux appels et conservation de la première fourchette |
 | `releasesForksOneByOne` / `supervisorFailureIsHandled` | libération séquentielle et panne tolérée en mode naïf |
 | `acquiresAndReleasesLeases` | mode `ZOOKEEPER` avec baux |
+| `renewsLeasesWhileOwned` | renouvellement des baux pendant un repas |
 | `releasesFirstLeaseWhenSecondIsDenied` | pas de fuite de verrou |
 | `exposesStatus`, `startsAndStops`, `switchesMode`, `rejectsUnknownMode`, `exposesConfiguration` | API de pilotage |
 
@@ -172,11 +178,12 @@ ajouté à part lors de son exécution dédiée.
 | `deniesHeldLock` | exclusion mutuelle |
 | `releaseRequiresMatchingLease` | un bail incorrect ne libère pas |
 | `expiredLeaseFreesLock` | expiration du bail |
+| `renewalExtendsLeaseAndChecksOwner` | renouvellement authentifié du bail local |
 | `mutualExclusionUnderContention` | concurrence sur un même verrou |
 | `exposesBackend` | backend `local` |
-| `acquireAndRelease`, `secondAcquisitionDenied`, `releaseWithWrongLeaseConflicts`, `exposesInfo` | API REST |
-| `acquiresAndReleasesWithRealZookeeper` | vrai serveur ZooKeeper en mémoire : acquisition, bail, libération |
-| `excludesTwoClientsOnTheSameFork` | exclusion mutuelle entre deux clients Curator distincts |
+| `acquireAndRelease`, `secondAcquisitionDenied`, `releaseWithWrongLeaseConflicts`, `exposesInfo`, `lockOwnerAndLeaseIdsAreRequired` | API REST, validation et renouvellement |
+| `acquiresAndReleasesWithRealZookeeper`, `renewsLeaseAndRejectsPreviousSessionAfterExpiration` | serveur ZooKeeper en mémoire : bail, renouvellement et invalidation après perte de session |
+| `excludesTwoClientsOnTheSameFork` | exclusion mutuelle entre deux clients Curator distincts et reset face à une acquisition en cours |
 | `releasesExpiredLease` | le reaper libère un bail expiré et rend la fourchette |
 
 ---
@@ -302,10 +309,10 @@ déploiement, pas la logique applicative déjà couverte en mémoire.
 [INFO] Reactor Summary:
 [INFO] Dining Philosophers Microservices ......... SUCCESS
 [INFO] dining-common ............................. SUCCESS (10 tests)
-[INFO] philosopher-service ....................... SUCCESS (25 tests)
-[INFO] monitor-service ........................... SUCCESS (15 tests)
-[INFO] supervisor-service ........................ SUCCESS (13 tests)
-[INFO] coordination-service ...................... SUCCESS (13 tests)
+[INFO] philosopher-service ....................... SUCCESS (34 tests)
+[INFO] monitor-service ........................... SUCCESS (16 tests)
+[INFO] supervisor-service ........................ SUCCESS (19 tests)
+[INFO] coordination-service ...................... SUCCESS (16 tests)
 [INFO] graph-service ............................. SUCCESS (49 tests)
 [INFO] BUILD SUCCESS
 ```
@@ -346,7 +353,7 @@ Les tests sont conçus pour être **reproductibles** :
    `module/target/surefire-reports/com.ing2...Test.txt`.
 2. Vérifier s'il s'agit d'un test `docker` exécuté sans Docker.
 3. Pour un échec de concurrence, relancer la classe plusieurs fois :
-   `1..5 | % { mvn -q -pl philosopher-service -am -Dtest=TokenNetworkConcurrencyTest test }`.
+    `1..5 | % { mvn -q -pl philosopher-service -am -Dtest=TokenNetworkConcurrencyTest -Dsurefire.failIfNoSpecifiedTests=false test }`.
 4. Pour un échec de port, vérifier qu'aucun service local n'occupe 8081-8084 ou 8091-8095.
 5. Pour un échec de contexte Spring, consulter la cause racine dans les logs (souvent
    une propriété de configuration ou un bean conditionnel).

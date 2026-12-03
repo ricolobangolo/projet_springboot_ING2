@@ -57,11 +57,10 @@ java -jar monitor-service/target/monitor-service-1.0.0.jar
 |---|---|
 | `mvn test` | tests unitaires et d'intégration locaux, sans Docker |
 | `mvn verify` | idem + packaging |
-| `mvn test -Dexcluded.groups=integration-desactivee` | inclut les tests `@Tag("docker")` |
+| `mvn test -Dexcluded.groups=integration-http` | inclut les tests `@Tag("docker")` |
 
-Le paramètre `excluded.groups` est une propriété Maven surchargeable. La valeur
-`integration-desactivee` est volontairement arbitraire : elle ne correspond à aucun tag,
-donc aucun test n'est exclu.
+Le paramètre `excluded.groups` est une propriété Maven surchargeable. Cette commande
+exclut uniquement les tests `integration-http` et laisse s'exécuter les tests `docker`.
 
 ---
 
@@ -295,7 +294,7 @@ configuration, pas une plateforme prête pour la production.
 
 ## 7. CI/CD GitHub Actions
 
-Fichier : `.github/workflows/ci.yml`.
+Fichier : `.github/workflows/ci.yml`, à la racine du dépôt.
 
 ### Déclencheurs
 
@@ -334,7 +333,7 @@ multi-stage fonctionne.
 Uniquement sur `workflow_dispatch`. Exécute :
 
 ```bash
-mvn -B -ntp test -Dexcluded.groups=integration-desactivee
+mvn -B -ntp test -Dexcluded.groups=integration-http
 ```
 
 Ce job nécessite Docker sur le runner (disponible sur `ubuntu-latest`) et exécute le test
@@ -356,7 +355,8 @@ Ces ajouts seraient naturels pour une mise en production.
 | Script | Usage |
 |---|---|
 | `scripts/build.ps1` | `mvn clean verify` |
-| `scripts/run-local.ps1` | compile puis démarre les services et 5 philosophes |
+| `scripts/run-local.ps1` | compile puis démarre les services masqués et 5 philosophes |
+| `scripts/stop-local.ps1` | arrête uniquement les PID enregistrés dont le jar correspond au projet |
 | `scripts/run-docker.ps1` | vérifie Docker puis `docker compose up --build` |
 | `scripts/test-docker.ps1` | tests avec Testcontainers |
 | `scripts/verify_devops.py` | validation statique Dockerfile / Compose / Kubernetes |
@@ -383,7 +383,10 @@ Code retour `1` si une incohérence est détectée, ce qui permet de l'utiliser 
 
 ### `run-local.ps1`
 
-- lance chaque service dans une fenêtre PowerShell séparée ;
+- lance chaque service dans un processus PowerShell masqué ;
+- attend la réponse `UP` de `/actuator/health` pour les 9 services avant de confirmer le démarrage ;
+- conserve les PID dans `target/local-runtime/services.json` pour permettre un arrêt ciblé ;
+- écrit les sorties dans `target/local-logs/` ;
 - configure les philosophes sur les ports 8091-8095 ;
 - injecte la table des pairs via `SPRING_APPLICATION_JSON` ;
 - utilise le backend de coordination local et le transport graphe in-process.
@@ -474,7 +477,7 @@ Le projet **n'est pas prêt pour la production** en l'état. Avant un déploieme
 ```text
 code
  │
- ├─ mvn verify ───────────────► tests (125) + jars
+ ├─ mvn verify ───────────────► tests (144) + jars
  │
  ├─ docker build (MODULE) ────► 5 images
  │

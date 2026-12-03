@@ -11,7 +11,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -47,6 +49,13 @@ public class ForkRegistry {
     private static final Logger log = LoggerFactory.getLogger(ForkRegistry.class);
 
     private final Map<Integer, Fork> forks = new ConcurrentHashMap<>();
+    /*
+     * Les operations ordinaires partagent le verrou de lecture : les demandes
+     * non-verrouillees restent donc concurrentes et peuvent toujours demontrer la course.
+     * Les changements de mode et reset prennent le verrou d'ecriture pour ne pas couper
+     * une acquisition/liberation en deux.
+     */
+    private final ReentrantReadWriteLock lifecycle = new ReentrantReadWriteLock(true);
     private final ReentrantLock mutex = new ReentrantLock(true);
 
     private final AtomicBoolean locked;
@@ -67,7 +76,13 @@ public class ForkRegistry {
 
     /** Acquisition avec le mode courant (verrouille par defaut). */
     public ForkResponse acquire(String philosopherId, List<Integer> forkIds) {
-        return locked.get() ? acquireLocked(philosopherId, forkIds) : acquireUnsafe(philosopherId, forkIds);
+        Lock gate = lifecycle.readLock();
+        gate.lock();
+        try {
+            return acquireForCurrentMode(philosopherId, forkIds);
+        } finally {
+            gate.unlock();
+        }
     }
 
     /**
@@ -75,11 +90,12 @@ public class ForkRegistry {
      * Aucune double attribution n'est possible.
      */
     public ForkResponse acquireLocked(String philosopherId, List<Integer> forkIds) {
-        mutex.lock();
+        Lock gate = lifecycle.readLock();
+        gate.lock();
         try {
-            return tryAcquire(philosopherId, forkIds, false);
+            return acquireWithMutex(philosopherId, forkIds);
         } finally {
-            mutex.unlock();
+            gate.unlock();
         }
     }
 
@@ -88,7 +104,13 @@ public class ForkRegistry {
      * l'ecriture : des demandes concurrentes peuvent donc obtenir la meme fourchette.
      */
     public ForkResponse acquireUnsafe(String philosopherId, List<Integer> forkIds) {
-        return tryAcquire(philosopherId, forkIds, true);
+        Lock gate = lifecycle.readLock();
+        gate.lock();
+        try {
+            return tryAcquire(philosopherId, forkIds, true);
+        } finally {
+            gate.unlock();
+        }
     }
 
     /**
@@ -97,15 +119,24 @@ public class ForkRegistry {
      * la fourchette d'autrui.
      */
     public ForkResponse release(String philosopherId, List<Integer> forkIds) {
-        if (locked.get()) {
-            mutex.lock();
-            try {
-                return doRelease(philosopherId, forkIds);
-            } finally {
-                mutex.unlock();
+        Lock gate = lifecycle.readLock();
+        gate.lock();
+        try {
+            if (invalidPhilosopherId(philosopherId)) {
+                return denyInvalidPhilosopher();
             }
+            if (locked.get()) {
+                mutex.lock();
+                try {
+                    return doRelease(philosopherId, forkIds);
+                } finally {
+                    mutex.unlock();
+                }
+            }
+            return doRelease(philosopherId, forkIds);
+        } finally {
+            gate.unlock();
         }
-        return doRelease(philosopherId, forkIds);
     }
 
     private ForkResponse doRelease(String philosopherId, List<Integer> forkIds) {
@@ -128,58 +159,103 @@ public class ForkRegistry {
      * qui "accepte la liberation" sans verifier qui detient la fourchette.
      */
     public ForkResponse releaseUnsafe(String philosopherId, List<Integer> forkIds) {
-        List<Integer> released = new ArrayList<>();
-        for (Integer forkId : forkIds) {
-            Fork fork = forks.get(forkId);
-            if (fork == null) {
-                continue;
+        Lock gate = lifecycle.readLock();
+        gate.lock();
+        try {
+            if (invalidPhilosopherId(philosopherId)) {
+                return denyInvalidPhilosopher();
             }
-            if (!fork.isFree() && !fork.holderId().equals(philosopherId)) {
-                violations.add(new ForkViolation(forkId, fork.holderId(), philosopherId, Instant.now()));
+            List<Integer> released = new ArrayList<>();
+            for (Integer forkId : forkIds) {
+                Fork fork = forks.get(forkId);
+                if (fork == null) {
+                    continue;
+                }
+                if (!fork.isFree() && !fork.holderId().equals(philosopherId)) {
+                    violations.add(new ForkViolation(forkId, fork.holderId(), philosopherId, Instant.now()));
+                }
+                fork.free();
+                released.add(forkId);
             }
-            fork.free();
-            released.add(forkId);
+            return new ForkResponse(true, released, null, "Liberation naive par " + philosopherId);
+        } finally {
+            gate.unlock();
         }
-        return new ForkResponse(true, released, null, "Liberation naive par " + philosopherId);
     }
 
     // ------------------------------------------------------------------ Lecture d'etat
 
     public List<ForkState> snapshot() {
-        return forks.values().stream()
-                .sorted((a, b) -> Integer.compare(a.forkId(), b.forkId()))
-                .map(f -> new ForkState(f.forkId(), f.holderId(), f.isFree(), f.version()))
-                .toList();
+        Lock gate = lifecycle.readLock();
+        gate.lock();
+        try {
+            return forks.values().stream()
+                    .sorted((a, b) -> Integer.compare(a.forkId(), b.forkId()))
+                    .map(f -> new ForkState(f.forkId(), f.holderId(), f.isFree(), f.version()))
+                    .toList();
+        } finally {
+            gate.unlock();
+        }
     }
 
     public Optional<ForkState> fork(int forkId) {
-        return Optional.ofNullable(forks.get(forkId))
-                .map(f -> new ForkState(f.forkId(), f.holderId(), f.isFree(), f.version()));
+        Lock gate = lifecycle.readLock();
+        gate.lock();
+        try {
+            return Optional.ofNullable(forks.get(forkId))
+                    .map(f -> new ForkState(f.forkId(), f.holderId(), f.isFree(), f.version()));
+        } finally {
+            gate.unlock();
+        }
     }
 
     public List<ForkViolation> violations() {
-        return List.copyOf(violations);
+        Lock gate = lifecycle.readLock();
+        gate.lock();
+        try {
+            return List.copyOf(violations);
+        } finally {
+            gate.unlock();
+        }
     }
 
     public Stats stats() {
-        return new Stats(forks.size(), granted.get(), denied.get(), violations.size(),
-                locked.get(), unsafeDelayMicros.get());
+        Lock gate = lifecycle.readLock();
+        gate.lock();
+        try {
+            return new Stats(forks.size(), granted.get(), denied.get(), violations.size(),
+                    locked.get(), unsafeDelayMicros.get());
+        } finally {
+            gate.unlock();
+        }
     }
 
     public Map<String, Object> info() {
-        Map<String, Object> info = new LinkedHashMap<>();
-        info.put("forkCount", forks.size());
-        info.put("locked", locked.get());
-        info.put("unsafeDelayMicros", unsafeDelayMicros.get());
-        info.put("strategy", locked.get() ? "SUPERVISEUR_AVEC_VERROU" : "SUPERVISEUR_NAIF_SANS_VERROU");
-        return info;
+        Lock gate = lifecycle.readLock();
+        gate.lock();
+        try {
+            Map<String, Object> info = new LinkedHashMap<>();
+            info.put("forkCount", forks.size());
+            info.put("locked", locked.get());
+            info.put("unsafeDelayMicros", unsafeDelayMicros.get());
+            info.put("strategy", locked.get() ? "SUPERVISEUR_AVEC_VERROU" : "SUPERVISEUR_NAIF_SANS_VERROU");
+            return info;
+        } finally {
+            gate.unlock();
+        }
     }
 
     // ------------------------------------------------------------------ Pilotage (demo/tests)
 
     public void setLocked(boolean value) {
-        locked.set(value);
-        log.info("Mode du superviseur : {}", value ? "VERROUILLE" : "NON VERROUILLE");
+        Lock gate = lifecycle.writeLock();
+        gate.lock();
+        try {
+            locked.set(value);
+            log.info("Mode du superviseur : {}", value ? "VERROUILLE" : "NON VERROUILLE");
+        } finally {
+            gate.unlock();
+        }
     }
 
     public boolean isLocked() {
@@ -187,29 +263,63 @@ public class ForkRegistry {
     }
 
     public void setUnsafeDelayMicros(long micros) {
-        unsafeDelayMicros.set(Math.max(0, micros));
+        unsafeDelayMicros.set(Math.clamp(micros, 0, SupervisorProperties.MAX_UNSAFE_DELAY_MICROS));
     }
 
     public void reset() {
-        forks.values().forEach(Fork::free);
-        granted.set(0);
-        denied.set(0);
-        violations.clear();
+        Lock gate = lifecycle.writeLock();
+        gate.lock();
+        try {
+            forks.values().forEach(Fork::free);
+            granted.set(0);
+            denied.set(0);
+            violations.clear();
+        } finally {
+            gate.unlock();
+        }
     }
 
     // ------------------------------------------------------------------ Interne
 
+    private ForkResponse acquireForCurrentMode(String philosopherId, List<Integer> forkIds) {
+        return locked.get()
+                ? acquireWithMutex(philosopherId, forkIds)
+                : tryAcquire(philosopherId, forkIds, true);
+    }
+
+    private ForkResponse acquireWithMutex(String philosopherId, List<Integer> forkIds) {
+        mutex.lock();
+        try {
+            return tryAcquire(philosopherId, forkIds, false);
+        } finally {
+            mutex.unlock();
+        }
+    }
+
+    private ForkResponse denyInvalidPhilosopher() {
+        denied.incrementAndGet();
+        return ForkResponse.denied(-1, "Identifiant du philosophe obligatoire");
+    }
+
+    private static boolean invalidPhilosopherId(String philosopherId) {
+        return philosopherId == null || philosopherId.isBlank();
+    }
+
     private ForkResponse tryAcquire(String philosopherId, List<Integer> forkIds, boolean detectRace) {
+        if (invalidPhilosopherId(philosopherId)) {
+            return denyInvalidPhilosopher();
+        }
         if (forkIds == null || forkIds.isEmpty()) {
             return ForkResponse.denied(-1, "Aucune fourchette demandee");
         }
 
         // Phase 1 : lecture de l'etat des fourchettes.
         for (Integer forkId : forkIds) {
-            Fork fork = forks.get(forkId);
+            Fork fork = forkId == null ? null : forks.get(forkId);
             if (fork == null) {
                 denied.incrementAndGet();
-                return ForkResponse.denied(forkId, "Fourchette inconnue : " + forkId);
+                return ForkResponse.denied(forkId == null ? -1 : forkId,
+                        "Fourchette inconnue : " + forkId);
             }
             if (!fork.isFree() && !fork.holderId().equals(philosopherId)) {
                 denied.incrementAndGet();

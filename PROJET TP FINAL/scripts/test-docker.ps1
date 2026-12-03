@@ -4,7 +4,7 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 Push-Location $root
 try {
-    mvn -B -ntp test "-Dexcluded.groups=integration-desactivee"
+    mvn -B -ntp test "-Dexcluded.groups=integration-http"
     if ($LASTEXITCODE -ne 0) {
         throw "Les tests Docker ont echoue (code $LASTEXITCODE)"
     }

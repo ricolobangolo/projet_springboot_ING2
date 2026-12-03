@@ -1,15 +1,11 @@
 @echo off
 rem ============================================================================
-rem  DEMARRER.bat - Verification et installation des dependances du projet
-rem  "Diner des philosophes en microservices" (Spring Boot / Java 21)
+rem  DEMARRER.bat - Verification, installation puis demarrage direct
+rem  Diner des philosophes en microservices (Spring Boot / Java 21)
 rem
-rem  Usage :
-rem    DEMARRER.bat            menu interactif
-rem    DEMARRER.bat --check    verification seule (aucune installation)
-rem    DEMARRER.bat --test     compile et lance les tests
-rem    DEMARRER.bat --run      compile et demarre la plateforme locale
-rem    DEMARRER.bat --stop     arrete les services locaux
-rem    DEMARRER.bat --docker   affiche les instructions Docker
+rem  Double-cliquez sur ce fichier : il verifie les dependances necessaires,
+rem  installe Java 21 et Maven si besoin, puis lance directement la plateforme.
+rem  Aucun menu et aucune option en ligne de commande.
 rem ============================================================================
 
 setlocal EnableExtensions EnableDelayedExpansion
@@ -17,232 +13,215 @@ chcp 65001 >nul
 cd /d "%~dp0"
 title Diner des Philosophes - Installation et demarrage
 
-rem --- Elevation : utile uniquement pour installer des outils via winget.
-rem     --run, --test, --check, --stop et --docker n'ont pas besoin des droits administrateur.
-if /i "%~1"=="--run" goto :skip_elevation
-if /i "%~1"=="--test" goto :skip_elevation
-if /i "%~1"=="--check" goto :skip_elevation
-if /i "%~1"=="--docker" goto :skip_elevation
-if /i "%~1"=="--stop" goto :skip_elevation
-net session >nul 2>&1
+rem --- Les installations winget peuvent demander les droits administrateur.
+fltmc >nul 2>&1
 if errorlevel 1 (
     echo.
-    echo   Droits administrateur necessaires pour installer les outils.
+    echo   Droits administrateur necessaires pour installer les dependances.
     echo   Une fenetre UAC va s'ouvrir, acceptez-la.
     echo.
-    if "%~1"=="" (
-        powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -WorkingDirectory '%~dp0' -Verb RunAs"
-    ) else (
-        powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -WorkingDirectory '%~dp0' -ArgumentList '%~1' -Verb RunAs"
-    )
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath '%~f0' -WorkingDirectory '%~dp0' -Verb RunAs"
     exit /b
 )
 
-:skip_elevation
-
 rem --- Couleurs ANSI (Windows 10/11) ---
-reg add HKCU\Console /v VirtualTerminalLevel /t REG_DWORD /d 1 /f >nul 2>&1
 for /f "usebackq delims=" %%a in (`powershell -NoProfile -Command "[char]27"`) do set "ESC=%%a"
 set "OK=!ESC![92m[OK]!ESC![0m"
-set "NO=!ESC![91m[MANQUANT]!ESC![0m"
-set "WARN=!ESC![93m[OPTIONNEL]!ESC![0m"
+set "NO=!ESC![91m[ERREUR]!ESC![0m"
+set "WARN=!ESC![93m[INFO]!ESC![0m"
 set "INFO=!ESC![96m[INFO]!ESC![0m"
 set "TITLE=!ESC![1;36m"
 set "RESET=!ESC![0m"
-set "MISSING=0"
-set "FATAL=0"
-set "BAD=0"
-set "EXIT_CODE=0"
-
-rem --- Arret des services : aucune dependance necessaire.
-if /i "%~1"=="--stop" goto :stop
+set "FAILED=0"
+set "WINGET_OK=0"
+set "MAVEN_HOME="
+set "JAVA_HOME="
 
 echo.
 echo  !TITLE!============================================================================!RESET!
 echo  !TITLE!   DINER DES PHILOSOPHES - Microservices Spring Boot (Java 21)              !RESET!
-echo  !TITLE!   Verification et installation automatique des dependances                 !RESET!
+echo  !TITLE!   Verification, installation et demarrage automatique                     !RESET!
 echo  !TITLE!============================================================================!RESET!
 echo.
 
 call :check_windows
+if "!FAILED!"=="1" goto :failure
+
+call :check_powershell
+if "!FAILED!"=="1" goto :failure
+
 call :check_winget
-if "!FATAL!"=="1" goto :summary
-
-call :check_java
-call :check_maven
-call :check_git
-call :check_python
-call :check_docker
-
-call :refresh_path
-call :detect_java_home
 
 echo.
-echo  !INFO! Verification finale des outils...
-call :verify_java
-call :verify_maven
+echo  !INFO! Verification de Java 21...
+call :ensure_java
+if errorlevel 1 set "FAILED=1"
 
-:summary
+echo.
+echo  !INFO! Verification de Maven...
+call :ensure_maven
+if errorlevel 1 set "FAILED=1"
+
+if "!FAILED!"=="1" goto :failure
+
 echo.
 echo  !TITLE!--------------------------------------------------------------------------!RESET!
-if "!MISSING!"=="0" (
-    echo   !OK! Toutes les dependances obligatoires sont presentes.
-) else (
-    echo   !NO! !MISSING! dependance^(s^) obligatoire^(s^) manquante^(s^).
-    echo        Corrigez les erreurs ci-dessus puis relancez DEMARRER.bat.
-)
+echo   !OK! Dependances pretes. Lancement direct du projet...
 echo  !TITLE!--------------------------------------------------------------------------!RESET!
-
-if "!FATAL!"=="1" set "EXIT_CODE=1"
-if "!MISSING!" NEQ "0" set "EXIT_CODE=1"
-if /i "%~1"=="--check" goto :end
-if "!FATAL!"=="1" goto :end
-if "!MISSING!" NEQ "0" goto :end
-
-if /i "%~1"=="--test" goto :run_tests
-if /i "%~1"=="--run" goto :run_local
-if /i "%~1"=="--docker" goto :docker_help
-
-:menu
 echo.
-echo   Que voulez-vous faire ?
+
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\run-local.ps1"
+if errorlevel 1 goto :failure
+
 echo.
-echo     [1] Compiler et lancer les tests          ^(mvn -B verify^)
-echo     [2] Compiler et demarrer la plateforme    ^(recommande^)
-echo     [3] Instructions Docker Desktop            ^(optionnel^)
-echo     [4] Quitter
+echo   !OK! Plateforme locale demarree.
+echo        Tableau de bord : http://localhost:8081
+echo        Superviseur     : http://localhost:8082
+echo        Coordination    : http://localhost:8083
+echo        Graphe          : http://localhost:8084
+echo        Philosophes     : http://localhost:8091 a 8095
 echo.
-set /p "CHOIX=   Votre choix [1-4] : "
-if "!CHOIX!"=="1" goto :run_tests
-if "!CHOIX!"=="2" goto :run_local
-if "!CHOIX!"=="3" goto :docker_help
-if "!CHOIX!"=="4" goto :end
-set /a BAD+=1
-if !BAD! GEQ 5 (
-    echo   Aucune entree valide detectee : arret du script.
-    goto :end
-)
-echo   Choix invalide.
-goto :menu
+start "" "http://localhost:8081"
+exit /b 0
 
 rem ============================================================================
 rem  VERIFICATIONS
 rem ============================================================================
 
 :check_windows
-set "WINBUILD=0"
+set "WINBUILD="
 for /f "tokens=*" %%b in ('powershell -NoProfile -Command "[Environment]::OSVersion.Version.Build"') do set "WINBUILD=%%b"
+if not defined WINBUILD (
+    echo   !NO! Impossible de verifier la version de Windows.
+    set "FAILED=1"
+    exit /b 1
+)
 if !WINBUILD! LSS 19045 (
-    echo   !NO! Windows !WINBUILD! : Windows 10 22H2 ou Windows 11 est requis.
-    set "FATAL=1"
+    echo   !NO! Windows !WINBUILD! detecte : Windows 10 22H2 ou Windows 11 est requis.
+    set "FAILED=1"
 ) else (
     echo   !OK! Windows build !WINBUILD!
 )
-exit /b
+exit /b 0
+
+:check_powershell
+where powershell >nul 2>&1
+if errorlevel 1 (
+    echo   !NO! PowerShell est necessaire pour installer et lancer le projet.
+    set "FAILED=1"
+) else (
+    echo   !OK! PowerShell disponible
+)
+exit /b 0
 
 :check_winget
 where winget >nul 2>&1
 if errorlevel 1 (
-    echo   !WARN! winget introuvable : installation automatique indisponible.
-    echo        Installez manuellement les outils manquants, ou "App Installer" depuis le Store.
+    echo   !WARN! winget absent : impossible d'installer automatiquement Java si necessaire.
+    echo        Installez App Installer depuis le Microsoft Store puis relancez ce fichier.
+    set "WINGET_OK=0"
 ) else (
+    set "WINGET_OK=1"
     for /f "tokens=*" %%v in ('winget --version 2^>nul') do echo   !OK! winget %%v
 )
-exit /b
+exit /b 0
 
-:check_java
+:ensure_java
+call :refresh_path
+call :detect_java_home
+call :java_ok
+if not errorlevel 1 (
+    echo   !OK! Java 21+ operationnel
+    exit /b 0
+)
+
+echo   !WARN! Java 21+ absent : installation automatique...
+if "!WINGET_OK!"=="0" (
+    echo   !NO! Java 21+ ne peut pas etre installe sans winget.
+    exit /b 1
+)
+
+call :install_winget "EclipseAdoptium.Temurin.21.JDK" "Java 21 (Temurin)"
+if errorlevel 1 exit /b 1
+
+call :refresh_path
+call :detect_java_home
+call :java_ok
+if errorlevel 1 (
+    echo   !NO! Java 21+ reste indisponible apres installation.
+    exit /b 1
+)
+echo   !OK! Java 21+ installe et operationnel
+exit /b 0
+
+:java_ok
 where java >nul 2>&1
-if errorlevel 1 (
-    echo   !NO! Java 21+ absent
-    call :install_pkg EclipseAdoptium.Temurin.21.JDK "Java 21 (Temurin)"
-    exit /b
-)
+if errorlevel 1 exit /b 1
 java -version 2>&1 | findstr /r /c:"version \"2[1-9]" /c:"version \"[3-9][0-9]" >nul
-if errorlevel 1 (
-    echo   !NO! Java 21+ requis ^(version trop ancienne^)
-    call :install_pkg EclipseAdoptium.Temurin.21.JDK "Java 21 (Temurin)"
-) else (
-    for /f "tokens=3" %%v in ('java -version 2^>^&1 ^| findstr /i "version"') do echo   !OK! Java %%~v
-)
-exit /b
+if errorlevel 1 exit /b 1
+exit /b 0
 
-:check_maven
+:ensure_maven
+call :refresh_path
 where mvn >nul 2>&1
-if errorlevel 1 (
-    echo   !NO! Maven absent
-    call :install_pkg Apache.Maven "Apache Maven"
-) else (
-    for /f "tokens=3" %%v in ('mvn -v 2^>^&1 ^| findstr /i /c:"Apache Maven"') do echo   !OK! Maven %%v
-)
-exit /b
-
-:check_git
-where git >nul 2>&1
-if errorlevel 1 (
-    echo   !WARN! Git absent ^(recommande pour cloner/versionner^)
-    call :install_pkg Git.Git "Git"
-) else (
-    for /f "tokens=3" %%v in ('git --version') do echo   !OK! Git %%v
-)
-exit /b
-
-:check_python
-where python >nul 2>&1
-if errorlevel 1 (
-    where py >nul 2>&1
-    if errorlevel 1 (
-        echo   !WARN! Python absent ^(utile pour scripts/verify_devops.py^)
-        call :install_pkg Python.Python.3.12 "Python 3.12"
-    ) else (
-        for /f "tokens=2" %%v in ('py --version 2^>^&1') do echo   !OK! Python %%v ^(via py^)
+if not errorlevel 1 (
+    call mvn -v >nul 2>&1
+    if not errorlevel 1 (
+        for /f "tokens=3" %%v in ('mvn -v 2^>^&1 ^| findstr /i /c:"Apache Maven"') do echo   !OK! Maven %%v
+        exit /b 0
     )
-) else (
-    for /f "tokens=2" %%v in ('python --version 2^>^&1') do echo   !OK! Python %%v
 )
-exit /b
 
-:check_docker
-where docker >nul 2>&1
+set "MAVEN_VERSION=3.9.9"
+set "MAVEN_HOME=%ProgramData%\Apache\Maven\apache-maven-!MAVEN_VERSION!"
+if exist "!MAVEN_HOME!\bin\mvn.cmd" (
+    set "PATH=!MAVEN_HOME!\bin;!PATH!"
+    call mvn -v >nul 2>&1
+    if not errorlevel 1 (
+        echo   !OK! Maven !MAVEN_VERSION! disponible
+        exit /b 0
+    )
+)
+
+echo   !WARN! Maven absent : telechargement de Maven !MAVEN_VERSION!...
+call :install_maven
+if errorlevel 1 exit /b 1
+
+call :refresh_path
+set "PATH=!MAVEN_HOME!\bin;!PATH!"
+call mvn -v >nul 2>&1
 if errorlevel 1 (
-    echo   !WARN! Docker Desktop absent ^(optionnel : mode distribue/ZooKeeper/Kafka^)
-    exit /b
+    echo   !NO! Maven ne demarre pas apres installation.
+    exit /b 1
 )
-docker version >nul 2>&1
+echo   !OK! Maven !MAVEN_VERSION! installe et operationnel
+exit /b 0
+
+:install_maven
+set "MAVEN_URL=https://archive.apache.org/dist/maven/maven-3/!MAVEN_VERSION!/binaries/apache-maven-!MAVEN_VERSION!-bin.zip"
+set "MAVEN_ZIP=%TEMP%\apache-maven-!MAVEN_VERSION!-bin.zip"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $url='!MAVEN_URL!'; $zip='!MAVEN_ZIP!'; $root=Join-Path $env:ProgramData 'Apache\Maven'; $home=Join-Path $root 'apache-maven-!MAVEN_VERSION!'; New-Item -ItemType Directory -Force -Path $root ^| Out-Null; Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip; $expected=(Invoke-WebRequest -UseBasicParsing -Uri ($url+'.sha512')).Content.Trim().Split()[0].ToLower(); $actual=(Get-FileHash -LiteralPath $zip -Algorithm SHA512).Hash.ToLower(); if($actual -ne $expected){throw 'Checksum Maven invalide.'}; if(Test-Path $home){Remove-Item -LiteralPath $home -Recurse -Force}; Expand-Archive -LiteralPath $zip -DestinationPath $root -Force; Remove-Item -LiteralPath $zip -Force"
 if errorlevel 1 (
-    echo   !WARN! Docker installe mais le demon ne repond pas ^(lancez Docker Desktop^)
-) else (
-    for /f "tokens=3" %%v in ('docker --version') do echo   !OK! Docker %%v
+    echo   !NO! Echec de l'installation de Maven.
+    exit /b 1
 )
-exit /b
+exit /b 0
 
-rem ============================================================================
-rem  INSTALLATION
-rem ============================================================================
-
-:install_pkg
+:install_winget
 set "PKG=%~1"
 set "LABEL=%~2"
-where winget >nul 2>&1
-if errorlevel 1 (
-    echo        !NO! winget absent : installez !LABEL! manuellement.
-    echo             https://winget.run/pkg/!PKG!
-    set /a MISSING+=1
-    exit /b
-)
 echo        Installation de !LABEL! via winget...
 winget install --id !PKG! -e --source winget --accept-package-agreements --accept-source-agreements --silent
 if errorlevel 1 (
-    echo        !NO! Echec de l'installation de !LABEL!.
-    echo             Installation manuelle : https://winget.run/pkg/!PKG!
-    set /a MISSING+=1
-) else (
-    echo        !OK! !LABEL! installe.
+    echo   !NO! Echec de l'installation de !LABEL!.
+    exit /b 1
 )
-exit /b
+echo   !OK! !LABEL! installe
+exit /b 0
 
 :refresh_path
 for /f "usebackq delims=" %%p in (`powershell -NoProfile -Command "[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')"`) do set "PATH=%%p"
-exit /b
+exit /b 0
 
 :detect_java_home
 set "JDK_OK="
@@ -265,135 +244,26 @@ if not defined JDK_OK (
 if defined JDK_OK (
     set "JAVA_HOME=!JDK_OK!"
     set "PATH=!JDK_OK!\bin;!PATH!"
-    echo   !OK! JAVA_HOME=!JDK_OK!
-) else (
-    set "JAVA_HOME="
-    echo   !WARN! Aucun JDK 21+ detecte ^(JAVA_HOME invalide ignore^).
 )
-exit /b
+exit /b 0
 
 :try_jdk
-if defined JDK_OK exit /b
+if defined JDK_OK exit /b 0
 set "JDK_CAND="
 for %%x in ("%~1") do set "JDK_CAND=%%~fx"
-if not defined JDK_CAND exit /b
-if not exist "%JDK_CAND%\bin\java.exe" exit /b
+if not defined JDK_CAND exit /b 0
+if not exist "%JDK_CAND%\bin\java.exe" exit /b 0
 "%JDK_CAND%\bin\java.exe" -version 2>&1 | findstr /r /c:"version \"2[1-9]" /c:"version \"[3-9][0-9]" >nul
-if errorlevel 1 exit /b
+if errorlevel 1 exit /b 0
 set "JDK_OK=%JDK_CAND%"
-exit /b
+exit /b 0
 
-:verify_java
-where java >nul 2>&1
-if errorlevel 1 (
-    echo   !NO! java reste introuvable apres installation.
-    echo        Fermez cette fenetre, rouvrez-la et relancez DEMARRER.bat.
-    exit /b
-)
-java -version 2>&1 | findstr /r /c:"version \"2[1-9]" /c:"version \"[3-9][0-9]" >nul
-if errorlevel 1 (
-    echo   !NO! Java 21+ non detecte apres installation.
-    set /a MISSING+=1
-) else (
-    echo   !OK! Java 21+ operationnel.
-)
-exit /b
-
-:verify_maven
-where mvn >nul 2>&1
-if errorlevel 1 (
-    echo   !NO! mvn reste introuvable apres installation.
-    echo        Fermez cette fenetre, rouvrez-la et relancez DEMARRER.bat.
-    exit /b
-)
-call mvn -v >nul 2>&1
-if errorlevel 1 (
-    echo   !NO! Maven ne demarre pas ^(JAVA_HOME incorrect ?^).
-    set /a MISSING+=1
-) else (
-    echo   !OK! Maven operationnel.
-)
-exit /b
-
-rem ============================================================================
-rem  ACTIONS
-rem ============================================================================
-
-:run_tests
+:failure
 echo.
-echo   !INFO! Compilation et tests de tous les modules...
+echo  !TITLE!--------------------------------------------------------------------------!RESET!
+echo   !NO! Le projet n'a pas ete lance.
+echo        Corrigez l'erreur ci-dessus puis relancez DEMARRER.bat.
+echo  !TITLE!--------------------------------------------------------------------------!RESET!
 echo.
-call mvn -B verify
-if errorlevel 1 (
-    echo.
-    echo   !NO! Les tests ont echoue. Consultez le message ci-dessus.
-    set "EXIT_CODE=1"
-    goto :end
-)
-echo.
-echo   !OK! Build et tests termines avec succes.
-echo        Rapports : module\target\surefire-reports\
-goto :end
-
-:run_local
-echo.
-echo   !INFO! Compilation puis demarrage des services...
-echo        Une fenetre par service va s'ouvrir. C'est normal.
-echo.
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\run-local.ps1"
-if errorlevel 1 (
-    echo.
-    echo   !NO! Le demarrage a echoue. Verifiez que les ports 8081-8084 et 8091-8095 sont libres.
-    set "EXIT_CODE=1"
-    goto :end
-)
-echo.
-echo   !OK! Plateforme locale demarree.
-echo.
-echo        Tableau de bord : http://localhost:8081
-echo        Superviseur     : http://localhost:8082
-echo        Coordination    : http://localhost:8083
-echo        Graphe          : http://localhost:8084
-echo        Philosophes     : http://localhost:8091 a 8095
-echo.
-echo        Pour arreter : DEMARRER.bat --stop  (ou fermez les fenetres).
-echo.
-start "" http://localhost:8081
-goto :end
-
-:docker_help
-echo.
-echo   !TITLE! Docker Desktop - etapes!RESET!
-echo.
-echo     1. Installer Docker Desktop ^(Microsoft Store ou https://www.docker.com/products/docker-desktop/^)
-echo     2. Activer WSL2 si demande :
-echo          dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all
-echo          dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all
-echo          puis redemarrer le PC
-echo     3. Verifier : docker version
-echo     4. Lancer la plateforme complete :
-echo          docker compose up --build
-echo     5. Tableau de bord : http://localhost:8081
-echo     6. Arreter : docker compose down
-echo.
-echo     Docker n'est PAS necessaire pour compiler ni pour les 119 tests.
-echo     Il sert au deploiement distribue : ZooKeeper, Kafka, 5 philosophes, Master + 3 Workers.
-goto :end
-
-:stop
-echo.
-echo   !INFO! Arret des services locaux...
-powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'java.exe' -and ($_.CommandLine -like '*monitor-service-1.0.0.jar*' -or $_.CommandLine -like '*supervisor-service-1.0.0.jar*' -or $_.CommandLine -like '*coordination-service-1.0.0.jar*' -or $_.CommandLine -like '*graph-service-1.0.0.jar*' -or $_.CommandLine -like '*philosopher-service-1.0.0.jar*') } | ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop } catch {} }"
-powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'powershell.exe' -and $_.ProcessId -ne $PID -and $_.CommandLine -like '*dining-local-*.ps1*' } | ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop } catch {} }"
-echo   !OK! Services locaux arretes.
-goto :end
-
-:end
-echo.
-if /i "%~1"=="--check"  exit /b !EXIT_CODE!
-if /i "%~1"=="--test"   exit /b !EXIT_CODE!
-if /i "%~1"=="--run"    exit /b !EXIT_CODE!
-if /i "%~1"=="--stop"   exit /b 0
-if /i "%~1"=="--docker" exit /b 0
 pause
-exit /b !EXIT_CODE!
+exit /b 1

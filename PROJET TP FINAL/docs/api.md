@@ -487,6 +487,17 @@ Réponse (succès) :
 
 Réponse (refus) : `granted = false`, `leaseId = null`, message explicatif.
 
+### `POST /api/locks/{lockName}/renew`
+
+Le renouvellement exige le propriétaire et le `leaseId` retourné à l'acquisition :
+
+```json
+{ "ownerId": "P1", "leaseId": "1b4e...", "leaseMs": 30000 }
+```
+
+- `204` : bail prolongé à partir de l'heure du serveur ;
+- `409` : bail inconnu, expiré ou identifiants incorrects.
+
 ### `POST /api/locks/{lockName}/release`
 
 ```json
@@ -558,7 +569,8 @@ Réponse : `GraphPayload`.
 ```
 
 Le générateur ajoute toujours une chaîne `n0 → n1 → ... → n(n-1)`, puis des arcs
-aléatoires jusqu'au degré moyen visé.
+aléatoires jusqu'au degré moyen visé. Pour borner l'usage mémoire, la génération plafonne
+à 250 000 arcs ; au-delà, le degré moyen demandé peut ne pas être atteint.
 
 #### `POST /api/master/degree`
 

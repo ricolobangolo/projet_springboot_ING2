@@ -24,6 +24,10 @@ import com.ing2.dining.supervisor.service.ForkRegistry.Stats;
 @Service
 public class RaceDemoService {
 
+    public static final int MAX_PHILOSOPHERS = 64;
+    public static final int MAX_ROUNDS = 1_000;
+    public static final long MAX_ATTEMPTS = 25_000;
+
     private final ForkRegistry registry;
 
     public RaceDemoService(ForkRegistry registry) {
@@ -31,10 +35,21 @@ public class RaceDemoService {
     }
 
     public DemoResult run(int philosophers, int rounds, boolean locked, List<Integer> forkIds) {
-        if (philosophers <= 0 || rounds <= 0) {
-            throw new IllegalArgumentException("philosophers et rounds doivent etre strictement positifs");
+        if (philosophers <= 0 || philosophers > MAX_PHILOSOPHERS) {
+            throw new IllegalArgumentException(
+                    "philosophers doit etre compris entre 1 et " + MAX_PHILOSOPHERS);
         }
-        List<Integer> wanted = (forkIds == null || forkIds.isEmpty()) ? List.of(1, 2) : forkIds;
+        if (rounds <= 0 || rounds > MAX_ROUNDS) {
+            throw new IllegalArgumentException("rounds doit etre compris entre 1 et " + MAX_ROUNDS);
+        }
+        long attempts = (long) philosophers * rounds;
+        if (attempts > MAX_ATTEMPTS) {
+            throw new IllegalArgumentException(
+                    "le scenario est limite a " + MAX_ATTEMPTS + " acquisitions au total");
+        }
+        List<Integer> wanted = (forkIds == null || forkIds.isEmpty())
+                ? List.of(1, 2)
+                : List.copyOf(forkIds);
 
         registry.setLocked(locked);
         long violationsBefore = registry.stats().violations();

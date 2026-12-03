@@ -3,6 +3,7 @@ package com.ing2.dining.monitor.service;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -66,7 +67,16 @@ public class DashboardService {
     }
 
     private PhilosopherView view(String philosopherId, Instant now) {
-        List<PhilosopherEvent> history = store.history(philosopherId);
+        List<PhilosopherEvent> history = new ArrayList<>(store.history(philosopherId));
+        /*
+         * L'ordre de reception peut differer de l'ordre d'emission (HTTP/Kafka).
+         * Lamport est local au processus et repart de zero apres un redemarrage : le
+         * wall-clock place donc les generations successives, Lamport departage les
+         * evenements emis au meme instant.
+         */
+        history.sort(Comparator.comparing(PhilosopherEvent::wallClock)
+                .thenComparingLong(PhilosopherEvent::lamportClock)
+                .thenComparing(PhilosopherEvent::eventId));
 
         String state = "THINKING";
         long meals = 0;
@@ -88,12 +98,16 @@ public class DashboardService {
                 case EATING -> {
                     state = "EATING";
                     meals++;
+                    forks.addAll(event.forks());
                     if (hungryAt != null) {
                         waitSamples.add(Math.max(0, Duration.between(hungryAt, event.wallClock()).toMillis()));
                         hungryAt = null;
                     }
                 }
-                case DONE, THINKING -> state = "THINKING";
+                case DONE, THINKING -> {
+                    state = "THINKING";
+                    forks.clear();
+                }
                 case FORK_ACQUIRED, LOCK_ACQUIRED -> forks.addAll(event.forks());
                 case FORK_RELEASED, LOCK_RELEASED -> forks.removeAll(event.forks());
                 default -> {
@@ -125,7 +139,7 @@ public class DashboardService {
 
         for (PhilosopherEvent event : store.all(0)) {
             switch (event.type()) {
-                case FORK_ACQUIRED, LOCK_ACQUIRED -> {
+                case FORK_ACQUIRED, LOCK_ACQUIRED, EATING -> {
                     for (Integer forkId : event.forks()) {
                         String previous = holders.put(forkId, event.philosopherId());
                         if (previous != null && !previous.equals(event.philosopherId())) {
@@ -139,6 +153,8 @@ public class DashboardService {
                         holders.remove(forkId, event.philosopherId());
                     }
                 }
+                case DONE, THINKING ->
+                        holders.entrySet().removeIf(entry -> entry.getValue().equals(event.philosopherId()));
                 default -> {
                     // autres evenements : sans effet sur la detention des fourchettes
                 }

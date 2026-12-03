@@ -1,6 +1,6 @@
 # Le dîner des philosophes en microservices
 
-**Projet final Master Informatique — Spring Boot 4 / Java 21 — 6 modules Maven — 125 tests**
+**Projet final Master Informatique — Spring Boot 4 / Java 21 — 6 modules Maven — 144 tests**
 
 Ce dépôt transforme le classique « dîner des philosophes » en système distribué :
 chaque philosophe est un microservice autonome, chaque fourchette devient un **droit
@@ -15,7 +15,7 @@ de démonstration minuté et les questions/réponses les plus probables.
 | Indicateur | Valeur |
 |---|---|
 | Modules Maven | 6 (`dining-common` + 5 services) |
-| Tests par défaut | **125** (+1 test Docker optionnel = 126) |
+| Tests par défaut | **144** (+1 test Docker optionnel = 145) |
 | Services lancés en local | 9 (4 services + 5 philosophes) |
 | Ports locaux | 8081-8084 et 8091-8095 |
 | Build validé | `BUILD SUCCESS`, 0 échec, 0 erreur, 0 test ignoré |
@@ -67,7 +67,7 @@ de démonstration minuté et les questions/réponses les plus probables.
 > Master-Worker qui calcule le degré et l'accessibilité d'un graphe en parallèle, avec
 > retry, redistribution et repli local en cas de panne.
 >
-> Le tout fait 125 tests, se lance en un double-clic sous Windows, se déploie avec
+> Le tout fait 144 tests, se lance en un double-clic sous Windows, se déploie avec
 > Docker Compose ou Kubernetes, et passe par une CI GitHub Actions. Les limites sont
 > assumées et documentées : transfert incertain, Master non répliqué, moniteur en
 > mémoire. »
@@ -208,7 +208,7 @@ flowchart LR
 
 | Topologie | Commande | Particularités |
 |---|---|---|
-| Locale | `DEMARRER.bat --run` ou `scripts/run-local.ps1` | 9 processus, transport graphe `in-process`, coordination `local` |
+| Locale | `DEMARRER.bat` ou `scripts/run-local.ps1` | 9 processus, transport graphe `in-process`, coordination `local` |
 | Docker Compose | `docker compose up --build` | ZooKeeper + Kafka + 5 philosophes + Master + 3 Workers |
 | Kubernetes | `kubectl apply -k k8s/` | StatefulSet Workers, sondes Actuator, ConfigMap, 5 Deployments philosophes |
 
@@ -233,28 +233,17 @@ d'exposition ».
 
 ### 5.2 `DEMARRER.bat` : le point d'entrée Windows
 
-```bat
-DEMARRER.bat            REM menu interactif
-DEMARRER.bat --check    REM vérification seule, aucune installation
-DEMARRER.bat --test     REM compile et lance les 125 tests
-DEMARRER.bat --run      REM compile et démarre les 9 services locaux
-DEMARRER.bat --stop     REM arrête proprement les services locaux
-DEMARRER.bat --docker   REM affiche les instructions Docker
-```
+Un double-clic sur `DEMARRER.bat` suffit. Le script ne propose aucun menu et
+n'accepte aucune option :
 
-Ce que fait le script :
+1. il vérifie Windows, PowerShell et `winget` ;
+2. il vérifie Java 21 et l'installe automatiquement avec Temurin si nécessaire ;
+3. il vérifie Maven et télécharge Maven 3.9.9 depuis Apache avec contrôle SHA-512
+   si nécessaire ;
+4. il compile proprement les modules puis démarre directement les 9 services locaux ;
+5. il ouvre le tableau de bord sur http://localhost:8081.
 
-1. vérifie Windows, winget, Java, Maven, Git, Python et Docker ;
-2. propose d'installer les outils obligatoires via winget (élévation UAC **uniquement**
-   dans ce cas) ;
-3. détecte un `JAVA_HOME` valide, y compris si la variable pointe vers un JDK cassé ;
-4. lance l'action demandée et renvoie un **code de sortie non nul** en cas d'échec de
-   `--check`, `--test` ou `--run` ;
-5. `--stop` cible uniquement les jars du projet et les fenêtres `dining-local-*.ps1`,
-   jamais tous les processus Java de la machine.
-
-> **Ne pas utiliser** `taskkill /F /IM java.exe` : cela tue aussi l'IDE, Maven et les
-> autres applications Java. `--stop` est le bon outil.
+Les services tournent en arrière-plan dans des processus masqués. Les logs sont écrits dans `target/local-logs/`. Pour arrêter la plateforme, exécutez `scripts/stop-local.ps1`.
 
 ### 5.3 Preuves d'exécution (machine de validation)
 
@@ -263,20 +252,19 @@ Desktop.
 
 | Vérification | Résultat |
 |---|---|
-| `DEMARRER.bat --check` | toutes les dépendances obligatoires présentes, code 0 |
-| `DEMARRER.bat --test` | `BUILD SUCCESS`, **125 tests**, 0 échec, 0 erreur |
-| Répartition | 10 + 25 + 15 + 13 + 13 + 49 |
-| `DEMARRER.bat --run` | 9 ports ouverts, 9 health `UP`, dashboard HTTP 200 |
-| `DEMARRER.bat --stop` | 0 port occupé, 0 processus Java du projet, 0 fenêtre restante |
+| `DEMARRER.bat` | vérification, installation éventuelle puis lancement direct |
+| `mvn -B clean verify` | `BUILD SUCCESS`, **144 tests**, 0 échec, 0 erreur |
+| Répartition | 10 + 34 + 16 + 19 + 16 + 49 |
+| Smoke test | 9 services sains, 5 philosophes `TOKEN`, 0 conflit |
 
 ```text
 dining-common ......... 10
-philosopher-service ... 25
-monitor-service ....... 15
-supervisor-service .... 13
-coordination-service .. 13
+philosopher-service ... 34
+monitor-service ....... 16
+supervisor-service .... 19
+coordination-service .. 16
 graph-service ......... 49
-TOTAL ................. 125
+TOTAL ................. 144
 ```
 
 ### 5.4 Commandes manuelles
@@ -308,7 +296,9 @@ java -jar philosopher-service/target/philosopher-service-1.0.0.jar
 .\scripts\run-local.ps1
 ```
 
-Le script compile, puis ouvre une fenêtre PowerShell par service :
+Le script compile, puis démarre chaque service dans un processus masqué. Il attend que
+les neuf endpoints `/actuator/health` répondent `UP` avant de confirmer le démarrage.
+Les sorties sont conservées dans `target/local-logs/` :
 
 | Service | URL |
 |---|---|
@@ -960,19 +950,19 @@ les autres documentent une extension possible.
 
 ## 12. Tests : quoi, pourquoi, comment
 
-### 12.1 Répartition des 125 tests
+### 12.1 Répartition des 144 tests
 
 | Module | Tests | Classes principales |
 |---|---:|---|
-| `dining-common` | 10 | `LamportClockTest` (4), `ForkRequestQueueTest` (4), `GraphPayloadTest` (2) |
-| `philosopher-service` | 25 | `TokenProtocolTest` (6), `PhilosopherControllerTest` (5), `PhilosopherAgentTest` (3), `NaiveSupervisedStrategyTest` (5), `SupervisedStrategyTest` (3), `ZookeeperStrategyTest` (2), `TokenNetworkConcurrencyTest` (1) |
-| `monitor-service` | 15 | `DashboardServiceTest` (5), `MonitorControllerTest` (5), `EventStoreTest` (4), `MonitorSseIntegrationTest` (1) |
-| `supervisor-service` | 13 | `ForkRegistryTest` (8), `SupervisorControllerTest` (5) |
-| `coordination-service` | 13 | `LocalLockManagerTest` (6), `LockControllerTest` (4), `ZookeeperLockManagerTest` (3) |
-| `graph-service` | 49 | `GraphPartitionerTest` (11), `MasterServiceTest` (11), `MasterControllerTest` (8), `WorkerServiceTest` (8), `GraphGeneratorTest` (6), `HttpWorkerTransportTest` (5) |
-| **Total** | **125** | |
+| `dining-common` | 10 | `LamportClockTest`, `ForkRequestQueueTest`, `GraphPayloadTest` |
+| `philosopher-service` | 34 | `TokenProtocolTest`, `PhilosopherControllerTest`, `PhilosopherAgentTest`, `NaiveSupervisedStrategyTest`, `SupervisedStrategyTest`, `ZookeeperStrategyTest`, `TokenNetworkConcurrencyTest` |
+| `monitor-service` | 16 | `DashboardServiceTest`, `MonitorControllerTest`, `EventStoreTest`, `MonitorSseIntegrationTest` |
+| `supervisor-service` | 19 | `ForkRegistryTest`, `SupervisorControllerTest` |
+| `coordination-service` | 16 | `LocalLockManagerTest`, `LockControllerTest`, `ZookeeperLockManagerTest` |
+| `graph-service` | 49 | `GraphPartitionerTest`, `MasterServiceTest`, `MasterControllerTest`, `WorkerServiceTest`, `GraphGeneratorTest`, `HttpWorkerTransportTest` |
+| **Total** | **144** | |
 
-Le test `ZookeeperLockManagerDockerTest` ajoute 1 test lorsqu'il est activé, soit **126**
+Le test `ZookeeperLockManagerDockerTest` ajoute 1 test lorsqu'il est activé, soit **145**
 avec Docker. Le test HTTP multi-instances est tagué `integration-http` et s'exécute à part.
 
 ### 12.2 Les tests à connaître
@@ -1183,19 +1173,19 @@ Durée cible : 8 à 12 minutes. Garder un terminal, un navigateur et le dashboar
 ### Étape 0 — Vérification (30 s)
 
 ```bat
-DEMARRER.bat --check
+DEMARRER.bat
 ```
 
-Dire : « le script vérifie Java 21, Maven, Git, Python et Docker ; Docker est optionnel.
+Dire : « le script vérifie Windows, PowerShell, winget, Java 21 et Maven ; il installe automatiquement les dépendances manquantes.
 Un `JAVA_HOME` cassé est détecté et corrigé. »
 
 ### Étape 1 — Démarrage (1 min 30)
 
 ```bat
-DEMARRER.bat --run
+DEMARRER.bat
 ```
 
-- 9 fenêtres s'ouvrent (une par service) ;
+- 9 processus de service démarrent en arrière-plan ;
 - le navigateur ouvre http://localhost:8081 ;
 - attendre que les philosophes soient `EATING`/`THINKING`.
 
@@ -1333,8 +1323,8 @@ HTTP. »
 
 ### Étape 7 — Arrêt propre (30 s)
 
-```bat
-DEMARRER.bat --stop
+```powershell
+.\scripts\stop-local.ps1
 ```
 
 Puis :
@@ -1344,15 +1334,15 @@ Puis :
   Where-Object { Get-NetTCPConnection -LocalPort $_ -State Listen -ErrorAction SilentlyContinue })
 ```
 
-Attendu : aucun port. Dire : « `--stop` ne tue que les jars du projet, pas tous les
-processus Java. »
+Attendu : aucun port. L'arrêt ne concerne que les PID enregistrés dont le jar
+correspond à un service du projet.
 
 ### Plan B
 
 | Problème | Réaction |
 |---|---|
-| Un service ne répond pas | consulter sa fenêtre / son log, vérifier le port |
-| Port occupé | `--stop`, puis relancer |
+| Un service ne répond pas | consulter `target/local-logs/<service>.err.log` et `.out.log`, vérifier le port |
+| Port occupé | `scripts/stop-local.ps1`, puis relancer |
 | Dashboard vide | vérifier `MONITOR_URL` et les logs philosophes |
 | `degraded = true` | normal si un Worker est tombé ; vérifier `/api/master/workers` |
 | Philosophes bloqués en `HUNGRY` | vérifier `/api/token/state` et la table des pairs |
@@ -1522,7 +1512,7 @@ Oui : le benchmark compare chaque exécution à la référence séquentielle et 
 
 ### 15.5 Tests et qualité
 
-**Pourquoi 125 tests ?**
+**Pourquoi 144 tests ?**
 Le nombre n'est pas un objectif : les tests couvrent les invariants qui comptent
 (exclusion mutuelle, progression, équité, idempotence, pannes, exactitude des calculs).
 
@@ -1590,12 +1580,11 @@ Le mode non verrouillé doit produire des violations, sinon la démonstration ne
 rien. Le délai `unsafe-delay-micros` élargit la fenêtre entre lecture et écriture. En
 mode verrouillé, le même scénario doit produire zéro violation.
 
-### 16.3 `--stop` tuait son propre processus
+### 16.3 Arrêt manuel des services locaux
 
-Le motif de recherche (`philosopher-service-1.0.0.jar`, etc.) apparaissait aussi dans la
-ligne de commande du processus PowerShell qui exécutait le stop. Le filtre
-`Name -eq 'java.exe'` a été ajouté : seuls les vrais processus Java du projet sont
-arrêtés.
+Le lanceur démarre un processus masqué par service et conserve les sorties dans `target/local-logs/`.
+Le script `scripts/stop-local.ps1` ne cible que les PID enregistrés dont le jar
+correspond à un service du projet.
 
 ### 16.4 `JAVA_HOME` cassé et shim Oracle
 
@@ -1612,7 +1601,7 @@ résolue. Toujours utiliser `-pl <module> -am`.
 
 ### 16.6 Ports occupés
 
-Un service résiduel occupe 8081-8084 ou 8091-8095. Utiliser `DEMARRER.bat --stop`, puis
+Un service résiduel occupe 8081-8084 ou 8091-8095. Exécuter `scripts/stop-local.ps1`, puis
 vérifier :
 
 ```powershell
@@ -1624,7 +1613,7 @@ Get-NetTCPConnection -LocalPort 8081 -State Listen
 Sans Docker Desktop :
 
 - Compose, Kubernetes et Testcontainers ne sont pas disponibles ;
-- les 125 tests locaux passent quand même ;
+- les 144 tests locaux passent quand même ;
 - `ZookeeperLockManagerTest` couvre ZooKeeper en mémoire ;
 - Kafka n'est pas disponible : le test TP3 correspondant est ignoré proprement.
 
@@ -1636,7 +1625,7 @@ Sans Docker Desktop :
 | `PROJET TP 3` | `DEMARRER.bat` | Kafka requis pour le run complet ; `--check` échoue proprement sans broker |
 | `PROJET TP 4` | `DEMARRER.bat` | Eureka 8761 + client 8080 ; l'enregistrement prend ~30 s |
 | `PROJET TP 5` | `DEMARRER.bat` | client résilient ; mode `--slow` pour observer le fallback |
-| `PROJET TP FINAL` | `DEMARRER.bat` | 9 services, `--run`, `--stop`, `--check`, `--test`, `--docker` |
+| `PROJET TP FINAL` | `DEMARRER.bat` | vérification, installation et lancement direct des 9 services |
 
 Tous les scripts utilisent le même principe : détection de JDK, vérification des outils,
 arrêt propre, pas de `pause` en mode non interactif.
@@ -1695,7 +1684,7 @@ les limites, pas une plateforme prête pour la production.
 
 ```text
 .
-├─ DEMARRER.bat                 installation/vérification + menu Windows
+├─ DEMARRER.bat                 vérification, installation et lancement direct
 ├─ pom.xml                     reactor Maven
 ├─ dining-common/              contrats partagés
 ├─ philosopher-service/        philosophes et cinq stratégies
@@ -1706,7 +1695,7 @@ les limites, pas une plateforme prête pour la production.
 ├─ docker-compose.yml          plateforme complète
 ├─ Dockerfile                  image générique (ARG MODULE, PORT)
 ├─ k8s/                        namespace, ConfigMap, infrastructure, services
-├─ scripts/                    build, run-local, demo, tests Docker, validation DevOps
+├─ scripts/                    build, run-local, stop-local, demo, tests Docker, validation DevOps
 ├─ docs/                       architecture, protocole, tests, DevOps, API
 ├─ rapport/                    rapport technique LaTeX + PDF
 └─ .github/workflows/ci.yml    CI/CD
@@ -1741,6 +1730,5 @@ exercice isolé, mais l'assemblage de compétences vues en TP.
 
 ---
 
-**Fin du guide.** Pour une démonstration, commencer par `DEMARRER.bat --check`, puis
-`--run`, et suivre la section 14. Pour approfondir un point, les documents de `docs/`
+**Fin du guide.** Pour une démonstration, lancer `DEMARRER.bat` et suivre la section 14. Pour approfondir un point, les documents de `docs/`
 entrent dans le détail.

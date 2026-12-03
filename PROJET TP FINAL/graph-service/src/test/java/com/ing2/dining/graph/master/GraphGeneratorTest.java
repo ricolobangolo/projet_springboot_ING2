@@ -65,10 +65,11 @@ class GraphGeneratorTest {
     }
 
     @Test
-    @DisplayName("les parametres par defaut sont appliques")
+    @DisplayName("les parametres par defaut et la limite de taille sont appliques")
     void defaults() {
         GraphPayload graph = generator.generate(new GraphGenerationRequest(null, null, null));
 
         assertThat(graph.nodeCount()).isEqualTo(1_000);
+        assertThat(generator.generate(200_000, 64, 42).edgeCount()).isLessThanOrEqualTo(250_000);
     }
 }

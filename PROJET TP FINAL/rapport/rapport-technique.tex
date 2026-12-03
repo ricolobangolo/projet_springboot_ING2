@@ -1,6 +1,5 @@
 \documentclass[11pt,a4paper]{article}
 
-\usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
 \usepackage[french]{babel}
 \usepackage{lmodern}
@@ -57,7 +56,7 @@ du dîner des philosophes, puis une architecture Master--Worker de calcul distri
 un graphe. Trois familles de solutions sont comparées : la supervision centralisée
 (naïve puis verrouillée), un protocole pair à pair à jetons fondé sur une horloge de
 Lamport, et des verrous distribués Apache Curator/ZooKeeper. Le système est validé par
-125 tests, dont un test de concurrence qui a révélé puis permis de corriger une course
+144 tests, dont un test de concurrence qui a révélé puis permis de corriger une course
 critique dans le protocole. Il est conteneurisé, orchestré avec Kubernetes et intégré
 dans une chaîne CI/CD GitHub Actions.
 \end{abstract}
@@ -231,8 +230,8 @@ Le mode \texttt{SUPERVISED\_NAIVE} reproduit explicitement le scénario demandé
 chaque philosophe acquiert sa première fourchette par un appel HTTP, puis demande
 la seconde dans un autre appel. En cas de refus, il conserve la première ; P1 peut
 donc tenir F1 pendant que P2 tient F2 et attendre chacun l'autre. Le mode est opt-in.
-Les tests \texttt{NaiveSupervisedStrategyTest} et
-\texttt{ForkRegistryTest.naiveSingleForkAcquisitionCanDeadlock} couvrent ce cas.
+Les tests dédiés couvrent ce scénario, à la fois côté stratégie et côté registre des
+fourchettes.
 Le mode \texttt{SUPERVISED}, lui, demande les deux fourchettes en un seul appel,
 tout-ou-rien, comme variante corrigée des sections 3.1/3.2.
 
@@ -305,7 +304,7 @@ Le service de coordination expose un contrat unique, avec deux backends :
 Le choix d'un verrou \textbf{non réentrant} est important : dans un serveur HTTP,
 l'acquisition et la libération peuvent être traitées par des threads différents.
 \texttt{InterProcessMutex} mémorise le thread propriétaire et échouerait à la libération.
-Si la session ZooKeeper expire, Curator libère les nœuds éphémères ; le reaper applicatif
+Si la session ZooKeeper expire, Curator libère les n\oe{}uds éphémères ; le reaper applicatif
 est un complément. Le backend est validé sans Docker par un serveur ZooKeeper en mémoire
 (\texttt{curator-test}), qui exerce la vraie recette Curator et l'exclusion mutuelle entre
 deux clients.
@@ -318,7 +317,7 @@ Critère & Superviseur & Jetons & ZooKeeper \\
 Décision & centralisée & distribuée & centralisée \\
 Point de défaillance unique & oui & non & oui \\
 Messages par repas & 2 & $N-1$ + transferts & 2 \\
-Équité & verrou équitable & ordre Lamport & ordre des nœuds \\
+Équité & verrou équitable & ordre Lamport & ordre des n\oe{}uds \\
 Complexité applicative & faible & élevée & moyenne \\
 Infrastructure & aucune & aucune & ZooKeeper \\
 \bottomrule
@@ -359,18 +358,18 @@ utilisée par les tests demandés.
 Module & Tests \\
 \midrule
 \texttt{dining-common} & 10 \\
-\texttt{philosopher-service} & 25 \\
-\texttt{monitor-service} & 15 \\
-\texttt{supervisor-service} & 13 \\
-\texttt{coordination-service} & 13 \\
+\texttt{philosopher-service} & 34 \\
+\texttt{monitor-service} & 16 \\
+\texttt{supervisor-service} & 19 \\
+\texttt{coordination-service} & 16 \\
 \texttt{graph-service} & 49 \\
 \midrule
-Total & \textbf{125} \\
+Total & \textbf{144} \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-Tous les tests par défaut passent. Le test Docker ajoute un test (126 au total) et vérifie
+Tous les tests par défaut passent. Le test Docker ajoute un test (145 au total) et vérifie
 l'acquisition et la libération réelles avec ZooKeeper. Le même contrat est couvert
 sans Docker par \texttt{Zookeeper\-LockManagerTest}, qui démarre un serveur ZooKeeper
 en mémoire avec \texttt{curator-test}.
@@ -413,26 +412,26 @@ Trois stratégies sont proposées :
 \toprule
 Stratégie & Avantage & Limite \\
 \midrule
-\texttt{RANGE} & simple, localité & dépend de l'ordre des nœuds \\
+\texttt{RANGE} & simple, localité & dépend de l'ordre des n\oe{}uds \\
 \texttt{ROUND\_ROBIN} & équilibrage à $\pm 1$ & ignore la topologie \\
 \texttt{HASH} & stable, indépendant de l'ordre & coût de hachage \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-Chaque Worker reçoit uniquement les nœuds de sa partition et leur liste de successeurs.
-Les arcs sortants vers d'autres partitions restent dans la liste du nœud source.
+Chaque Worker reçoit uniquement les n\oe{}uds de sa partition et leur liste de successeurs.
+Les arcs sortants vers d'autres partitions restent dans la liste du n\oe{}ud source.
 
 \subsection{Degré sans double comptage}
 
-Le degré sortant d'un nœud se lit dans sa propre liste d'adjacence. Comme chaque nœud
+Le degré sortant d'un n\oe{}ud se lit dans sa propre liste d'adjacence. Comme chaque n\oe{}ud
 n'appartient qu'à une seule partition, chaque arc n'est compté qu'une fois, même s'il
-relie deux partitions. Le Master fusionne les résultats partiels par nœud.
+relie deux partitions. Le Master fusionne les résultats partiels par n\oe{}ud.
 
 \subsection{Accessibilité}
 
 Le Master exécute un BFS par frontières : la frontière courante est répartie entre les
-Workers propriétaires, chaque Worker renvoie les successeurs de ses nœuds, le Master
+Workers propriétaires, chaque Worker renvoie les successeurs de ses n\oe{}uds, le Master
 déduplique et mémorise les parents, puis construit la frontière suivante. Le résultat
 contient \texttt{reachable}, \texttt{visited}, \texttt{iterations}, \texttt{path} et
 \texttt{degraded}.
@@ -465,7 +464,7 @@ Mesures avec le transport \emph{in-process}, trois répétitions, graphe génér
 \begin{center}
 \begin{tabular}{@{}rrrrrr@{}}
 \toprule
-Nœuds & Arcs & Séquentiel & 1 Worker & 2 Workers & 3 Workers \\
+N\oe{}uds & Arcs & Séquentiel & 1 Worker & 2 Workers & 3 Workers \\
 \midrule
 500 & 2\,000 & 2 ms & 15,0 ms ($\times 0{,}13$) & 8,0 ms ($\times 0{,}25$) & 5,7 ms ($\times 0{,}35$) \\
 5\,000 & 20\,000 & 7 ms & 33,7 ms ($\times 0{,}21$) & 29,3 ms ($\times 0{,}24$) & 22,7 ms ($\times 0{,}31$) \\
@@ -477,11 +476,11 @@ Nœuds & Arcs & Séquentiel & 1 Worker & 2 Workers & 3 Workers \\
 Le calcul distribué est plus lent que le calcul séquentiel sur ces tailles : le graphe est
 petit, le calcul de degré est trivial, le transport copie et sérialise les partitions, et
 le Master ajoute la coordination et la fusion. Le parallélisme devient intéressant lorsque
-le calcul par nœud est coûteux ou que le graphe est très grand. La limite principale est
+le calcul par n\oe{}ud est coûteux ou que le graphe est très grand. La limite principale est
 que \textbf{le coût de communication domine le calcul}.
 
-Le BFS sur 2\,000 nœuds avec 3 partitions renvoie un résultat accessible, 834 nœuds
-visités, 5 itérations, un chemin de 6 nœuds, sans mode dégradé, en 10 ms.
+Le BFS sur 2\,000 n\oe{}uds avec 3 partitions renvoie un résultat accessible, 834 n\oe{}uds
+visités, 5 itérations, un chemin de 6 n\oe{}uds, sans mode dégradé, en 10 ms.
 
 %=====================================================================
 \section{DevOps et exploitation}
@@ -509,7 +508,7 @@ fois.
 Les manifests décrivent un namespace, un ConfigMap, ZooKeeper, Kafka, les services
 d'observation, un StatefulSet de trois Workers et un Deployment Master. Les sondes
 \texttt{readiness}/\texttt{liveness} utilisent Actuator et les ressources sont bornées.
-Les limites (ZooKeeper/Kafka mono-nœud, Master non répliqué, absence de TLS) sont
+Les limites (ZooKeeper/Kafka mono-n\oe{}ud, Master non répliqué, absence de TLS) sont
 documentées : c'est un déploiement pédagogique, pas une plateforme de production.
 
 \subsection{CI/CD}
@@ -566,7 +565,7 @@ Moniteur en mémoire & perte d'historique & Kafka + base, replay \\
 Pas de preuve formelle & garanties non exhaustives & TLA+/PlusCal \\
 Réseau de test fiable & pertes non simulées & proxy fautif, chaos testing \\
 Pas d'authentification & sécurité & OAuth2, mTLS, NetworkPolicy \\
-ZooKeeper/Kafka mono-nœud & pas de haute disponibilité & clusters répliqués \\
+ZooKeeper/Kafka mono-n\oe{}ud & pas de haute disponibilité & clusters répliqués \\
 Benchmark local & pas de gain mesuré & JMH, cluster réel, grands graphes \\
 \bottomrule
 \end{tabular}
@@ -579,7 +578,7 @@ Le projet couvre l'ensemble du sujet. Il montre concrètement la faille d'un sup
 naïf et la corrige par une section critique verrouillée ; il conçoit un protocole distribué
 à jetons complet, avec horloge logique, ordre total, préemption, retransmission et gestion
 des pannes ; il compare cette solution à ZooKeeper via un contrat commun ; il valide les
-propriétés par 125 tests, dont un test de concurrence qui a révélé puis permis de corriger
+propriétés par 144 tests, dont un test de concurrence qui a révélé puis permis de corriger
 un bug réel ; il étend l'architecture en Master--Worker pour le degré et l'accessibilité ;
 il fournit enfin une chaîne DevOps complète.
 
@@ -628,7 +627,7 @@ philosopher & 8090 (8091--8095 en local) \\
   \item[Préemption] retrait d'un jeton à un philosophe qui n'a pas commencé à manger.
   \item[Bail] droit temporaire, expirant automatiquement.
   \item[BFS] parcours en largeur.
-  \item[Partition] sous-ensemble de nœuds confié à un Worker.
+  \item[Partition] sous-ensemble de n\oe{}uds confié à un Worker.
   \item[Disjoncteur] mécanisme qui arrête les appels vers un service en échec.
 \end{description}
 
